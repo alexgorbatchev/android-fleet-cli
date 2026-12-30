@@ -59,7 +59,7 @@ export ANDROID_FLEET_CONFIG_DIR=$work/config
 login=$!
 approve
 wait $login || fail "login"
-"$program" whoami | grep -q '^laptop on' || fail "whoami"
+AGENT=0 "$program" whoami | grep -q '^laptop on' || fail "whoami"
 [ "$(stat -c %a "$work/config" 2>/dev/null || stat -f %Lp "$work/config")" = 700 ] || fail "the sign-in is readable by others"
 
 # The host's own sign-in, made the way `host setup` makes it but without touching this computer.
@@ -108,6 +108,12 @@ cmp "$work/data" "$work/back" || fail "push and pull"
 "$program" loan rm "$loan" >/dev/null
 until_ok listed 'seven.Ready'
 [ "$(cat "$work/S7/packages")" = com.kept ] || fail "the phone was not cleaned"
+AGENT=1 "$program" whoami | grep -q '^name=laptop$' || fail "whoami for agents"
+cp "$work/config/credentials.json" "$work/shared.json"
+"$program" logout --local >/dev/null
+[ ! -e "$work/config/credentials.json" ] || fail "local logout"
+cp "$work/shared.json" "$work/config/credentials.json"
+"$program" whoami >/dev/null || fail "a local logout ended the shared sign-in"
 "$program" logout >/dev/null
 [ ! -e "$work/config/credentials.json" ] || fail "logout"
 echo "OK: end to end"

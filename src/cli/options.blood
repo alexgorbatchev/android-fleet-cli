@@ -2,7 +2,7 @@
 namespace fleet
 
 @derive(cli.Command)
-@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.1.0")
+@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.1.1")
 enum Command {
     /// Install an app on a borrowed phone, try it or run its tests, and hand the phone back clean.
     Run(RunOptions),
@@ -17,7 +17,7 @@ enum Command {
     /// Sign this machine in to a server.
     Login(LoginOptions),
     /// Sign this machine out.
-    Logout,
+    Logout(LogoutOptions),
     /// Show which server this machine uses and as whom.
     Whoami,
 }
@@ -302,4 +302,10 @@ struct LoginOptions {
     name: Option<str>,
     @cli.Command(help: "Print the approval link without opening a browser")
     no_browser: bool,
+}
+
+@derive(cli.Command)
+struct LogoutOptions {
+    @cli.Command(help: "Only forget the sign-in here, and leave other machines that share it signed in")
+    local: bool,
 }

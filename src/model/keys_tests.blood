@@ -24,6 +24,15 @@ test "a machine signs in with a code and gets its secret once" {
     assert code_err(try k.remove("id2")) == "no_such_access"
 }
 
+test "a machine borrows and offers phones with separate sign-ins" {
+    let k = Keys {}
+    k.ask("offer", "AAAA-AAAA", "desk", true, 10)?
+    k.ask("borrow", "BBBB-BBBB", "desk", false, 10)?
+    k.approve("AAAA-AAAA", "id1", false, 11)?
+    k.approve("BBBB-BBBB", "id2", false, 12)?
+    assert k.access.len() == 2 && k.access[0].host && !k.access[1].host
+}
+
 test "a refused, expired or withdrawn sign-in gives nothing" {
     let k = Keys {}
     k.ask("a", "AAAA-AAAA", "one", false, 10)?

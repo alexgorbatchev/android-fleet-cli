@@ -163,6 +163,12 @@ Every command prints its options with `--help`.
 | `--name <name>` | | the host name | Name shown for this sign-in |
 | `--no-browser` | | `false` | Print the approval link without opening a browser |
 
+`android-fleet logout`
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--local` | | `false` | Only forget the sign-in here, and leave other machines that share it signed in |
+
 # Access Without a Sign-in
 
 Throwaway sandboxes can use an access key instead of `android-fleet login`. Make one on the page under **Access**, and set `ANDROID_FLEET_URL` and `ANDROID_FLEET_TOKEN`. A key works until you cancel it.

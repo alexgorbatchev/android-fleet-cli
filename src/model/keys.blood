@@ -67,11 +67,12 @@ pub fn clean_name(name: str) -> str fails { Refused } {
     name.clone()
 }
 
-/// Starts a sign-in. A machine that asks again replaces its own earlier request.
+/// Starts a sign-in. A machine that asks again replaces its own earlier request. Borrowing and
+/// offering phones are separate sign-ins, so one never replaces the other.
 pub fn Keys.ask(mut k: Keys, hash: str, code: str, name: str, host: bool, now: u64) fails { Refused } {
     let name = clean_name(name)?
     k.expire(now)
-    k.sign_ins.retain({ s => s.name != name || s.access.len() > 0 })
+    k.sign_ins.retain({ s => s.name != name || s.host != host || s.access.len() > 0 })
     if k.sign_ins.count({ s => s.access.len() == 0 && !s.refused }) >= PENDING_MAX {
         fail refused(429, "too_many_sign_ins", "Too many sign-ins are waiting for approval. Try again in 15 minutes.")
     }
@@ -94,15 +95,16 @@ fn Keys.open_at(k: Keys, code: str) -> u64 fails { Refused } {
 }
 
 /// Lets a waiting machine in as access `id`. It receives its secret the next time it asks, and any
-/// earlier access under its name ends.
+/// earlier access of the same kind under its name ends.
 pub fn Keys.approve(mut k: Keys, code: str, id: str, outside: bool, now: u64) fails { Refused } {
     k.expire(now)
     let i = k.open_at(code)?
     if outside && k.sign_ins[i].host { fail refused(409, "outside_host", "A machine you do not control cannot offer phones.") }
     k.sign_ins[i].access = id.clone()
     let name = k.sign_ins[i].name.clone()
-    k.access.retain({ a => a.key || a.name != name })
-    k.access.push(Access { id: id.clone(), name: k.sign_ins[i].name.clone(), hash: "", host: k.sign_ins[i].host, outside, created_at: now })
+    let host = k.sign_ins[i].host
+    k.access.retain({ a => a.key || a.name != name || a.host != host })
+    k.access.push(Access { id: id.clone(), name, hash: "", host, outside, created_at: now })
 }
 
 pub fn Keys.refuse(mut k: Keys, code: str, now: u64) fails { Refused } {

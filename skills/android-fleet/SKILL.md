@@ -4,7 +4,7 @@ description: Use when testing an Android app on a real phone, borrowing a phone 
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-30 11:00
-  last_modified: 2026-12-30 11:00
+  last_modified: 2026-12-30 13:40
   status: current
 ---
 
@@ -99,7 +99,8 @@ The user approves the machine on the page. On each phone, the user turns off the
 | `host check`, `host run` | `host run` is what the background service runs |
 | `server run` | `--data-dir`; `--public-url`; `--address`, `127.0.0.1`; `--api-port`, `7801`; `--page-port`, `7800` |
 | `login [address]` | `--name` text; `--no-browser` bool, `false` |
-| `logout`, `whoami` | |
+| `logout` | `--local` bool, `false`: only forget the sign-in here; without it, every machine that shares the sign-in is signed out |
+| `whoami` | |
 | `skill`, `skill install <dir>`, `completion <shell>` | |
 
 Times are written as `90s`, `20m` or `2h`.

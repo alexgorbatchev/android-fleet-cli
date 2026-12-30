@@ -46,10 +46,15 @@ fn log_in(say: Say, o: LoginOptions) -> u8
     0
 }
 
-fn log_out(say: Say) -> u8
+fn log_out(say: Say, local: bool) -> u8
     needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
     let .Some(saved) = load_saved(LOGIN_FILE)? else {
         say.done("This machine was not signed in.")?
+        return 0
+    }
+    if local {
+        forget(LOGIN_FILE)?
+        say.done("Forgot the sign-in to ${saved.url} on this machine. It still works elsewhere until it is ended on the server's page.")?
         return 0
     }
     let server = Server { url: saved.url.clone(), token: saved.token.clone() }

@@ -60,13 +60,17 @@ fn Say.act_as_client(say: Say, c: Command) -> u8
         .Host(.Setup(o)) => set_up(say, o)?,
         .Host(_) => check_host(say)?,
         .Login(o) => log_in(say, o)?,
-        .Logout => log_out(say)?,
+        .Logout(o) => log_out(say, o.local)?,
         _ => who_am_i(say, find_server()?)?,
     }
 }
 
 fn who_am_i(say: Say, s: Server) -> u8 needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, std.sys.IoError } {
     let me = s.get<Me>("/api/cli/me")?
+    if say.agent {
+        say.line("name=${me.name}\nserver=${s.url}\nserver_version=${me.version}\noff_home_network=${me.outside}")?
+        return 0
+    }
     let limits = if me.outside { ", for phones kept off the home network" } else { "" }
     say.line("${me.name} on ${s.url}$limits (server ${me.version})")?
     0
