@@ -1,26 +1,6 @@
-import { mergeRsbuildConfig } from "@rsbuild/core";
-import { pluginReact } from "@rsbuild/plugin-react";
-import tailwindcss from "@tailwindcss/postcss";
-import type { StorybookConfig } from "storybook-react-rsbuild";
+import { defineStorybookConfig } from "@alexgorbatchev/bun-browser-test/storybook";
 
-const config: StorybookConfig = {
+export default defineStorybookConfig({
   stories: ["../src/components/stories/**/*.stories.tsx"],
-  framework: {
-    name: "storybook-react-rsbuild",
-    options: { builder: { lazyCompilation: false } },
-  },
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
-  rsbuildFinal: (options) =>
-    mergeRsbuildConfig(options, {
-      plugins: [pluginReact()],
-      tools: {
-        postcss: {
-          postcssOptions: {
-            plugins: [tailwindcss()],
-          },
-        },
-      },
-    }),
-};
-
-export default config;
+});

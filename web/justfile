@@ -81,7 +81,7 @@ test-affected base="origin/main":
     just test
 
 storybook:
-    bun run storybook dev --port 6006
+    bun --bun run storybook dev --port 6006
 
 # Remove what can be installed or built again
 clean:

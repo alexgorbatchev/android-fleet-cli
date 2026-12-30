@@ -1,4 +1,4 @@
-import type { Preview } from "storybook-react-rsbuild";
+import type { Preview } from "@storybook/react";
 import { DensityProvider, ThemeProvider } from "@alexgorbatchev/shadcn";
 import { assertIconAlignment } from "@alexgorbatchev/shadcn/testing";
 import "../src/styles.css";

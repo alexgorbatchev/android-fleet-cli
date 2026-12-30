@@ -7,7 +7,19 @@ const url = `http://127.0.0.1:${reservation.port}`;
 await reservation.stop(true);
 
 const storybook = Bun.spawn(
-  ["bun", "run", "storybook", "dev", "--ci", "--host", "127.0.0.1", "--port", new URL(url).port, "--exact-port"],
+  [
+    "bun",
+    "--bun",
+    "run",
+    "storybook",
+    "dev",
+    "--ci",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    new URL(url).port,
+    "--exact-port",
+  ],
   { stdout: Bun.file("coverage/storybook.log"), stderr: Bun.file("coverage/storybook.err.log") },
 );
 try {
