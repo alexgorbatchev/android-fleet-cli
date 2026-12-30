@@ -2,7 +2,7 @@ set dotenv-load := false
 
 [default]
 [parallel]
-check: fmt-check lint typecheck unused test
+check: fmt-check lint typecheck unused glossary-check test
 
 # Install locked dependencies and the browser the stories run in
 setup:
@@ -21,6 +21,18 @@ run:
 # Take the pictures that the README shows
 screenshots *args:
     bun scripts/screenshots.ts {{ args }}
+
+# Photograph the page again for its visual glossary: every entry, or the given codes
+glossary *args:
+    bun glossary/refresh.ts {{ args }}
+
+# Build the glossary's page again after a change to its texts or colors
+glossary-build:
+    bun glossary/build.ts
+
+# Check that glossary entries, captures, code and pictures agree, without a browser
+glossary-check:
+    bun glossary/refresh.ts --offline
 
 fmt:
     bun fmt --no-script --config oxfmt.config.ts .

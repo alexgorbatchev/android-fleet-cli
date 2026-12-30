@@ -1,0 +1,9 @@
+name = "android-fleet"
+
+[services.glossary]
+serve = "web/glossary/site"
+host = "android-fleet-glossary"
+primary = true
+
+[devtools]
+idleTimeout = "0s"

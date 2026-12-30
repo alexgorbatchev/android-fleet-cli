@@ -9,6 +9,7 @@ Blood program that lends real Android phones: a server with a page, a service fo
 - Tests: `just test`, or `just test-affected`; the program alone: `just test-program`; the built program with pretend phones: `just test-e2e`
 - The page alone: `just web check`, `just web fmt`, `just web storybook`; list the rest with `just --list web`
 - Full read-only validation: `just check`
+- Visual glossary of the page: `just glossary [CODE...]` retakes its pictures; `just web glossary-build` rebuilds its page after a text change; `just web glossary-check` is part of `just check`. `devhost start` serves it.
 - README pictures: `just screenshots`. Retake them in the same change as a visible change to the page.
 
 Development requires the Blood version in `package.blood`, Clang 16 or newer, Bun 1.5 or newer, and `just`.
@@ -29,6 +30,7 @@ Development requires the Blood version in `package.blood`, Clang 16 or newer, Bu
 - **Two ports**: The page port trusts `X-Forwarded-User` and must never serve a request without it, except `/health`. The API port must never serve the page or its API.
 - **Server words**: The server words every state; the page only draws it. Add wording to `views.blood`, not to `web/`.
 - **Versions**: `package.blood`, `src/version.blood` and the `@cli.Command` in `src/cli/options.blood` carry the same version. Machines and the server can run different versions, so only add fields to `src/model/wire.blood`, with defaults.
+- **Visual glossary**: Codes such as `P03` refer to entries in `web/glossary/entries.ts`; `web/glossary/captures.ts` names their source. In the same commit as an interface change, run `just glossary CODE...` for the changed parts, look at the new pictures and correct the text. Give a new part an entry and a capture. For a removed part, delete its entry, capture and media, and add its code to `retired`. Never renumber or reuse a code. Pictures show only the made-up fleet in `web/scripts/createDemoState.ts`. The files listed in `web/glossary/tool.json` belong to the glossary tool; do not edit them here.
 - **Page checks**: `@alexgorbatchev/typescript-ai-policy` and `ts-unused` gate `web/`. Fix the code instead of disabling a rule. Every component needs a story with a `play` test.
 - **Lint**: `blood-lint.json` allows deliberate fallbacks (`silent_catch`, `empty_catch_swallow`, `silent_try_discard`), and real sleeps in tests of real processes. Say in a comment why a fallback is right unless it is plain from the line.
 - **Owner's packages**: Pin `@alexgorbatchev/*`, `ts-unused` and `cli_command_kit` to full commit SHAs.

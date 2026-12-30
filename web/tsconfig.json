@@ -13,5 +13,13 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun", "@rsbuild/core/types"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", ".storybook/**/*.ts", ".storybook/**/*.tsx", "scripts/**/*.ts", "*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    ".storybook/**/*.ts",
+    ".storybook/**/*.tsx",
+    "scripts/**/*.ts",
+    "glossary/captures.ts",
+    "*.ts"
+  ]
 }

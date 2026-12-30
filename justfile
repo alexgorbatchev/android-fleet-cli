@@ -77,6 +77,10 @@ check: web::check lint test-program test-e2e
 screenshots: (build "--dev")
     just web screenshots
 
+# Photograph the page again for its visual glossary: every entry, or the given codes
+glossary *args: (build "--dev")
+    just web glossary {{ args }}
+
 # Remove what can be installed or built again
 clean: web::clean
     rm -rf bin

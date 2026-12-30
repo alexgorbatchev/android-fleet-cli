@@ -1,0 +1,86 @@
+{
+  "A01": {
+    "src/components/AccessPanel.tsx#{hosts.map(": "f554cb5274f9",
+    "src/components/AccessItem.tsx": "925eeeadd113"
+  },
+  "A02": {
+    "src/components/AccessPanel.tsx#{borrowers.map(": "643900b66157",
+    "src/components/AccessPanel.tsx#function describe": "e25b295ac1a9"
+  },
+  "A03": {
+    "src/components/KeyDialog.tsx": "db9141bc9541"
+  },
+  "G01": {
+    "src/components/FleetApp.tsx#<PageHeader": "15d20fc6db9d"
+  },
+  "G02": {
+    "src/components/FleetApp.tsx#<TabsList": "bb723b554913"
+  },
+  "G03": {
+    "src/components/FleetApp.tsx#<ThemeToggle": "a80deca1c671"
+  },
+  "G04": {
+    "src/components/FleetApp.tsx#describeError=": "d7f75848ed93"
+  },
+  "L01": {
+    "src/components/LoanItem.tsx": "a5486d92741a"
+  },
+  "L02": {
+    "src/components/LoanSheet.tsx": "cf0e87dc96f6"
+  },
+  "L03": {
+    "src/components/LoanSheet.tsx#const facts = [": "56f57cafe3ea"
+  },
+  "L04": {
+    "src/components/StepItem.tsx": "92397a5187dd"
+  },
+  "L05": {
+    "src/components/StepOutput.tsx": "0e28d04cfc1b"
+  },
+  "L06": {
+    "src/components/LoanSheet.tsx#<ConfirmationDialog": "223db215a8fc"
+  },
+  "P01": {
+    "src/components/PhoneCard.tsx": "47fd1183c1af"
+  },
+  "P02": {
+    "src/components/PhonePicture.tsx": "096905cfb856"
+  },
+  "P03": {
+    "src/components/ToneLabel.tsx": "e9bfb5185efe",
+    "src/components/PhoneCard.tsx#function iconOf": "d7882e61a5b5"
+  },
+  "P04": {
+    "src/components/LoanLink.tsx": "d5dbf28c5934"
+  },
+  "P05": {
+    "src/components/PhoneMenu.tsx": "996698c9338c"
+  },
+  "P06": {
+    "src/components/NewPhoneItem.tsx": "4df08e1af6f2"
+  },
+  "P07": {
+    "src/components/ConnectGuide.tsx": "7e98eb1a0cc7"
+  },
+  "P08": {
+    "src/components/PhoneDetails.tsx": "20af29ae6d97"
+  },
+  "P09": {
+    "src/components/PhoneNameDialog.tsx": "822dae9b1709"
+  },
+  "P10": {
+    "src/components/PhonesPanel.tsx#<EmptyState": "132fa70f1544"
+  },
+  "R01": {
+    "src/components/SignInRequest.tsx": "4a98bb964c8b"
+  },
+  "R02": {
+    "src/components/TimeRequest.tsx": "3678acc1e47b"
+  },
+  "R03": {
+    "src/components/Requests.tsx#{isLinkStale && (": "908586f30659"
+  },
+  "shared": {
+    "src/styles.css": "dd12046298d2"
+  }
+}
