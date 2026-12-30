@@ -1,6 +1,13 @@
 /// Runs the server: the API and the owner's page, each on its own port.
 namespace fleet
 
+/// The longest request head accepted. A browser sends the cookies of every app on the same domain,
+/// which passes the library's 8 KB.
+const HEAD: u64 = 65_536
+
+/// The most header lines accepted. A browser and the proxies in front pass the library's 32.
+const HEADER_LINES: u64 = 128
+
 pub struct Serving {
     pub place: Place
     pub address: str
@@ -15,7 +22,7 @@ pub fn serve(s: Serving) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.
     defer std.sync.Shared.release_mutex(move hub)
     let b = Broker { hub, place: s.place.clone() }
     let address: u32 = if s.address == "127.0.0.1" { http.LOOPBACK } else { http.ANY_ADDR }
-    let options = http.ServeOptions { config: http.Config { max_body: PIECE }, tick_ms: .Some(1_000) }
+    let options = http.ServeOptions { config: http.Config { max_body: PIECE, max_head: HEAD, max_headers: HEADER_LINES }, tick_ms: .Some(1_000) }
     let api = http.listen_on(address, s.api_port)?
     defer std.sys.Fs.close_quiet(move api)
     let pages = http.listen_on(address, s.page_port)?

@@ -44,6 +44,13 @@ printf "package: name='com.app.test'\n" >"$work/tests.apk"
 pids+=($!)
 until_ok curl -fs "http://127.0.0.1:$page/health"
 
+# A browser sends the cookies of every app on the same domain, and proxies add header lines.
+cookies=$(printf '%030000d' 0)
+owner -o /dev/null -H "cookie: other=$cookies" "http://127.0.0.1:$page/api/fleet" || fail "a page request with large cookies"
+lines=()
+for n in $(seq 60); do lines+=(-H "x-added-$n: 1"); done
+owner -o /dev/null "${lines[@]}" "http://127.0.0.1:$page/api/fleet" || fail "a page request with many header lines"
+
 # Signs a configuration directory in, approving it the way the page does.
 approve() {
     local code
