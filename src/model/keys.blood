@@ -1,0 +1,151 @@
+/// Who may use the fleet: machines the owner approved in a browser, and access keys for sandboxes
+/// nobody is there to approve. Only hashes of their secrets are kept.
+namespace fleet
+
+/// Sign-ins that may wait for an answer at once.
+const PENDING_MAX: u64 = 20
+const SIGN_IN_TTL_MS: u64 = 900_000
+
+/// Letters and digits that cannot be mistaken for one another when read aloud.
+const CODE_LETTERS: str = "BCDFGHJKLMNPQRSTVWXZ23456789"
+
+@derive(Eq, Show, std.Json)
+pub struct Access {
+    pub id: str
+    pub name: str
+    /// Hash of the secret.
+    pub hash: str
+    /// May offer the phones plugged into it.
+    pub host: bool = false
+    /// Runs somewhere the owner does not control, so it only gets phones kept off the home network.
+    pub outside: bool = false
+    /// Made by the owner as an access key, rather than by a machine signing in.
+    pub key: bool = false
+    pub created_at: u64
+    pub used_at: u64 = 0
+}
+
+/// A machine waiting for the owner to let it in.
+@derive(Eq, Show, std.Json)
+pub struct SignIn {
+    /// Hash of the secret the machine polls with.
+    pub hash: str
+    /// What both screens show, so the owner approves the right machine.
+    pub code: str
+    pub name: str
+    pub host: bool = false
+    pub created_at: u64
+    /// The access it was given; empty until approved.
+    pub access: str = ""
+    pub refused: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Keys {
+    pub access: Vec<Access> = []
+    pub sign_ins: Vec<SignIn> = []
+}
+
+/// Turns random bytes into a code such as `KXQT-7M2P`.
+pub fn code_from(bytes: Vec<u8>) -> str {
+    let out: str = ""
+    for i in 0..bytes.len() {
+        if i == 4 { out.push("-") }
+        let at = bytes[i].to_u64() % CODE_LETTERS.len()
+        out.push(CODE_LETTERS[at..at + 1])
+    }
+    out
+}
+
+/// A name fit to show the owner: printable, one line, at most 60 characters.
+pub fn clean_name(name: str) -> str fails { Refused } {
+    let name = name.trim()
+    if name.len() == 0 || name.len() > 60 { fail refused(400, "bad_name", "A name is 1 to 60 characters.") }
+    for i in 0..name.len() {
+        if name.byte(i) < 32 || name.byte(i) > 126 { fail refused(400, "bad_name", "A name uses plain letters, digits and punctuation.") }
+    }
+    name.clone()
+}
+
+/// Starts a sign-in. A machine that asks again replaces its own earlier request.
+pub fn Keys.ask(mut k: Keys, hash: str, code: str, name: str, host: bool, now: u64) fails { Refused } {
+    let name = clean_name(name)?
+    k.expire(now)
+    k.sign_ins.retain({ s => s.name != name || s.access.len() > 0 })
+    if k.sign_ins.count({ s => s.access.len() == 0 && !s.refused }) >= PENDING_MAX {
+        fail refused(429, "too_many_sign_ins", "Too many sign-ins are waiting for approval. Try again in 15 minutes.")
+    }
+    k.sign_ins.push(SignIn { hash: hash.clone(), code: code.clone(), name, host, created_at: now })
+}
+
+fn Keys.expire(mut k: Keys, now: u64) {
+    k.sign_ins.retain({ s => now <= s.created_at + SIGN_IN_TTL_MS })
+}
+
+/// Sign-ins still waiting for the owner, oldest first.
+pub fn Keys.waiting(k: Keys, now: u64) -> Vec<SignIn> {
+    k.sign_ins.filter({ s => s.access.len() == 0 && !s.refused && now <= s.created_at + SIGN_IN_TTL_MS })
+}
+
+fn Keys.open_at(k: Keys, code: str) -> u64 fails { Refused } {
+    let code = code.trim()
+    k.sign_ins.find_index({ s => std.text.eq_ignore_ascii_case(s.code, code) && s.access.len() == 0 && !s.refused }) ??
+        fail refused(404, "no_such_code", "No sign-in is waiting with the code $code. It may have expired.")
+}
+
+/// Lets a waiting machine in as access `id`. It receives its secret the next time it asks, and any
+/// earlier access under its name ends.
+pub fn Keys.approve(mut k: Keys, code: str, id: str, outside: bool, now: u64) fails { Refused } {
+    k.expire(now)
+    let i = k.open_at(code)?
+    if outside && k.sign_ins[i].host { fail refused(409, "outside_host", "A machine you do not control cannot offer phones.") }
+    k.sign_ins[i].access = id.clone()
+    let name = k.sign_ins[i].name.clone()
+    k.access.retain({ a => a.key || a.name != name })
+    k.access.push(Access { id: id.clone(), name: k.sign_ins[i].name.clone(), hash: "", host: k.sign_ins[i].host, outside, created_at: now })
+}
+
+pub fn Keys.refuse(mut k: Keys, code: str, now: u64) fails { Refused } {
+    k.expire(now)
+    let i = k.open_at(code)?
+    k.sign_ins[i].refused = true
+}
+
+/// Answers a machine asking whether it was let in. `secret_hash` becomes its secret if so, and the
+/// sign-in is over. Returns the access it got, or `None` while the owner has not answered.
+pub fn Keys.collect(mut k: Keys, hash: str, secret_hash: str, now: u64) -> Option<Access> fails { Refused } {
+    k.expire(now)
+    let i = k.sign_ins.find_index({ s => s.hash == hash }) ??
+        fail refused(410, "sign_in_expired", "This sign-in expired. Start again with `android-fleet login`.")
+    if k.sign_ins[i].refused {
+        k.sign_ins.retain({ s => s.hash != hash })
+        fail refused(403, "sign_in_refused", "The owner refused this sign-in.")
+    }
+    let id = k.sign_ins[i].access.clone()
+    if id.len() == 0 { return .None }
+    k.sign_ins.retain({ s => s.hash != hash })
+    let a = k.access.find_index({ a => a.id == id }) ?? fail refused(403, "sign_in_refused", "The owner withdrew this sign-in.")
+    k.access[a].hash = secret_hash.clone()
+    k.access[a].used_at = now
+    .Some(k.access[a].clone())
+}
+
+/// Makes an access key. Keys are for places the owner does not control.
+pub fn Keys.make_key(mut k: Keys, id: str, name: str, hash: str, now: u64) fails { Refused } {
+    let name = clean_name(name)?
+    if k.access.any({ a => a.key && a.name == name }) { fail refused(409, "name_taken", "There is already a key called $name.") }
+    k.access.push(Access { id: id.clone(), name, hash: hash.clone(), outside: true, key: true, created_at: now })
+}
+
+/// Who a secret belongs to. Notes that it was used.
+pub fn Keys.who(mut k: Keys, hash: str, now: u64) -> Option<Access> {
+    let i = k.access.find_index({ a => a.hash.len() > 0 && a.hash == hash })?
+    k.access[i].used_at = now
+    .Some(k.access[i].clone())
+}
+
+/// Signs a machine out, or cancels a key.
+pub fn Keys.remove(mut k: Keys, id: str) fails { Refused } {
+    if !k.access.any({ a => a.id == id }) { fail refused(404, "no_such_access", "Nothing is signed in as $id.") }
+    k.access.retain({ a => a.id != id })
+}

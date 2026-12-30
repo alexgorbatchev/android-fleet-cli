@@ -1,0 +1,179 @@
+/// `android-fleet host setup` and `host check`: everything a machine needs to offer its phones.
+/// Each step looks first and changes only what differs, so repeating the command is harmless.
+namespace fleet
+
+/// Runs a command with this terminal attached, so that `sudo` can ask for a password.
+fn attended(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let options = std.sys.SpawnOptions.piped()
+    options.stdin = .Inherit
+    options.stdout = .Inherit
+    options.stderr = .Inherit
+    let child = std.sys.spawn_io(cmd, options) catch { _ => return false }
+    let ended = child.close_exit() catch { _ => return false }
+    ended is .Code { code: 0 }
+}
+
+/// Runs a command as root: directly for root, and through `sudo` for anyone else. Without a
+/// terminal there is nobody to type a password, so `sudo` must not ask for one.
+fn as_root(program: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Stdio } {
+    let user = ask("id", ["-u"]) catch { _ => "" }
+    if user.trim() == "0" { return attended(program, args) }
+    let all: Vec<str> = if std.sys.Stdio.is_tty(0) { [] } else { ["-n"] }
+    all.push(program.clone())
+    for a in args { all.push(a.clone()) }
+    attended("sudo", all)
+}
+
+fn set_up(say: Say, o: SetupHost) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let tools = find_tools()
+    if tools.adb.len() == 0 { fail Stop { code: MISUSED, message: "adb was not found. Install the Android SDK platform tools, or set ANDROID_FLEET_ADB." } }
+    if tools.aapt2.len() == 0 { fail Stop { code: MISUSED, message: "aapt2 was not found. Install the Android SDK build tools, or set ANDROID_FLEET_AAPT2." } }
+    say.line("adb: ${tools.adb}\naapt2: ${tools.aapt2}")?
+    let linux = std.os.target() is .Linux
+    if linux { set_up_usb(say, o.dry_run)? }
+    let saved = load_saved(HOST_FILE)?
+    if saved is .Some(s) {
+        say.line("sign-in: ${s.name} on ${s.url}")?
+    } else {
+        let borrowing = load_saved(LOGIN_FILE)?
+        let known: Option<str> = match borrowing { .Some(b) => .Some(b.url.clone()), .None => std.sys.Env.var_non_empty("ANDROID_FLEET_URL") }
+        let url = o.server ?? known ?? fail Stop { code: MISUSED, message: "Give the server's address with --server." }
+        let url = clean_url(url)?
+        if o.dry_run {
+            say.line("sign-in: would ask $url to let this machine offer phones")?
+        } else {
+            save(HOST_FILE, sign_in(say, url, o.name ?? host_name(), true, !say.agent)?)?
+            say.line("sign-in: done")?
+        }
+    }
+    if linux { set_up_systemd(say, tools.sdk, o.dry_run)? } else { set_up_launchd(say, tools.sdk, o.dry_run)? }
+    if !o.dry_run { say.done("This machine offers its phones. Add new ones on the server's page, or with `android-fleet phone add`.")? }
+    0
+}
+
+/// Lets this user open phones over USB.
+fn set_up_usb(say: Say, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let group = ask("id", ["-gn"]) catch { Failed { message } => fail Stop { code: MISUSED, message: "The user's group is unknown: $message" } }
+    let rule = udev_rule(group.trim().clone())
+    if read_lossy(RULE_PATH) == rule {
+        say.line("usb access: ready")?
+        return
+    }
+    if dry_run {
+        say.line("usb access: would write $RULE_PATH as root:\n$rule")?
+        return
+    }
+    let draft = "${std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"}/android-fleet-${std.enc.hex_str(std.bytes.of_str(host_name()))}.rules"
+    std.sys.Fs.write_atomic(draft, std.bytes.of_str(rule))?
+    let written = as_root("install", ["-m", "0644", draft.clone(), RULE_PATH.clone()])
+    std.sys.Fs.remove(draft)?
+    if !written {
+        fail Stop { code: FAILED, message: "Root access is needed to write $RULE_PATH. Run this command in a terminal, where it can ask for your password." }
+    }
+    // Phones that are already plugged in keep their old permissions until the rule is applied again.
+    if !as_root("udevadm", ["control", "--reload"]) || !as_root("udevadm", ["trigger", "--subsystem-match=usb", "--action=change"]) {
+        fail Stop { code: FAILED, message: "The rule was written but not applied. Unplug the phones and plug them in again." }
+    }
+    say.line("usb access: allowed for the group ${group.trim()}")?
+}
+
+/// Writes `text` to `path` unless it is there already. Returns whether it changed.
+fn put(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if read_lossy(path) == text { return false }
+    std.sys.Fs.make_dir_all(std.path.parent(path) catch { _ => "/" })?
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    true
+}
+
+fn must(done: bool, message: str) fails { Stop } {
+    if !done { fail Stop { code: FAILED, message: message.clone() } }
+}
+
+fn set_up_systemd(say: Say, sdk: str, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let config = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home_dir()?}/.config"
+    let path = "$config/systemd/user/$UNIT"
+    let unit = systemd_unit(own_program(), sdk)
+    if dry_run {
+        say.line(if read_lossy(path) == unit { "service: ready" } else { "service: would write $path and start it:\n$unit" })?
+        return
+    }
+    let changed = put(path, unit)?
+    must(attended("systemctl", ["--user", "daemon-reload"]), "systemd did not read the new service.")?
+    must(attended("systemctl", ["--user", "enable", "--quiet", UNIT.clone()]), "The service could not be enabled.")?
+    let running = ask("systemctl", ["--user", "is-active", UNIT.clone()]) catch { _ => "" }
+    if changed || running.trim() != "active" {
+        must(attended("systemctl", ["--user", "restart", UNIT.clone()]), "The service did not start. See `journalctl --user -u $UNIT`.")?
+    }
+    let lingers = ask("loginctl", ["show-user", "--property=Linger", "--value", std.sys.Env.var("USER") ?? ""]) catch { _ => "" }
+    if lingers.trim() != "yes" {
+        must(attended("loginctl", ["enable-linger"]), "The service stops when you log out, because lingering could not be turned on. Run `sudo loginctl enable-linger $$USER`.")?
+    }
+    say.line("service: running, and starts with the machine")?
+}
+
+fn set_up_launchd(say: Say, sdk: str, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let home = home_dir()?
+    let path = "$home/Library/LaunchAgents/$AGENT_LABEL.plist"
+    let agent = launch_agent(own_program(), sdk, "$home/Library/Logs/android-fleet-host.log")
+    if dry_run {
+        say.line(if read_lossy(path) == agent { "service: ready" } else { "service: would write $path and start it:\n$agent" })?
+        return
+    }
+    let user = ask("id", ["-u"]) catch { Failed { message } => fail Stop { code: FAILED, message } }
+    let domain = "gui/${user.trim()}"
+    if put(path, agent)? {
+        // Nothing is loaded the first time.
+        let _ = try ask("launchctl", ["bootout", "$domain/$AGENT_LABEL"])
+    }
+    let loaded = try ask("launchctl", ["print", "$domain/$AGENT_LABEL"])
+    if loaded is .Err(_) { must(attended("launchctl", ["bootstrap", domain, path]), "The service did not start.")? }
+    say.line("service: running, and starts when you log in")?
+}
+
+/// Reports every requirement, and fails when one is not met.
+fn check_host(say: Say) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let tools = find_tools()
+    let rows: Vec<Vec<str>> = []
+    let bad: u64 = 0
+    let problems: Vec<(str, str)> = [
+        ("adb", if tools.adb.len() > 0 { "" } else { "not found; install the Android SDK platform tools" }),
+        ("aapt2", if tools.aapt2.len() > 0 { "" } else { "not found; install the Android SDK build tools" }),
+    ]
+    if std.os.target() is .Linux {
+        let group = ask("id", ["-gn"]) catch { _ => "" }
+        problems.push(("usb access", if read_lossy(RULE_PATH) == udev_rule(group.trim().clone()) { "" } else { "not set up; run `android-fleet host setup`" }))
+        let running = ask("systemctl", ["--user", "is-active", UNIT.clone()]) catch { _ => "" }
+        problems.push(("service", if running.trim() == "active" { "" } else { "not running; run `android-fleet host setup`" }))
+    }
+    problems.push(("sign-in", if load_saved(HOST_FILE)? is .Some(s) { host_sign_in(s) } else { "missing; run `android-fleet host setup`" }))
+    problems.push(("home network", if home_addresses().is_empty() { "its addresses are unknown, so no phone counts as kept off it" } else { "" }))
+    for (name, trouble) in problems {
+        if trouble.len() > 0 { bad += 1 }
+        rows.push([name.clone(), if trouble.len() > 0 { trouble.clone() } else { "ready" }])
+    }
+    if tools.adb.len() > 0 {
+        for a in parse_devices(ask(tools.adb, ["devices", "-l"]) catch { _ => "" }) {
+            rows.push(["phone ${a.serial}", match a.link {
+                .Online => "ready",
+                .Unauthorized => "waiting for someone to accept the debugging prompt on its screen",
+                .NoPermission => "this user may not open it; run `android-fleet host setup`",
+                .Offline => "not answering",
+            }])
+        }
+    }
+    say.table(["CHECK", "RESULT"], rows)?
+    if bad > 0 { FAILED } else { 0 }
+}
+
+/// What is wrong with the sign-in; empty when nothing is.
+fn host_sign_in(s: Saved) -> str needs { http.Call, std.sys.Clock } {
+    let me = Server { url: s.url.clone(), token: s.token.clone() }.get<Me>("/api/cli/me") catch {
+        Refused { message, .. } => return message,
+        Unreachable { message } => return message,
+    }
+    if me.host { "" } else { "this sign-in may not offer phones; run `android-fleet host setup`" }
+}

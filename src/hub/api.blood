@@ -1,0 +1,374 @@
+/// The server's API for machines and the command line. Every request but a sign-in carries a
+/// secret, and nothing here trusts what a proxy says about who is asking.
+namespace fleet
+
+/// The largest file a loan may hold, and how many.
+const FILE_MAX: u64 = 2_147_483_648
+const FILES_MAX: u64 = 50
+/// Queued and finished work one loan may have.
+const JOBS_MAX: u64 = 2_000
+const LONGEST_JOB_MS: u64 = LOAN_MAX_MS
+/// How long a borrower may ask to stay silent.
+const SILENT_MIN_MS: u64 = 10_000
+const SILENT_MAX_MS: u64 = 900_000
+
+const API_ROUTES: [str; 25] = [
+    "GET /api/cli/health",
+    "POST /api/cli/sign-in",
+    "POST /api/cli/sign-in/check",
+    "GET /api/cli/me",
+    "DELETE /api/cli/me",
+    "GET /api/cli/fleet",
+    "POST /api/cli/loans",
+    "GET /api/cli/loans/{id}",
+    "DELETE /api/cli/loans/{id}",
+    "POST /api/cli/loans/{id}/ask",
+    "POST /api/cli/loans/{id}/jobs",
+    "DELETE /api/cli/loans/{id}/jobs/{n}",
+    "GET /api/cli/loans/{id}/jobs/{n}/{stream}",
+    "PUT /api/cli/loans/{id}/files/{name}",
+    "POST /api/cli/phones",
+    "PATCH /api/cli/phones/{serial}",
+    "DELETE /api/cli/phones/{serial}",
+    "POST /api/cli/phones/{serial}/screen",
+    "GET /api/cli/phones/{serial}/screen",
+    "POST /api/cli/host/sync",
+    "GET /api/cli/host/loans/{id}/files/{name}",
+    "PUT /api/cli/host/loans/{id}/jobs/{n}/{stream}",
+    "POST /api/cli/host/loans/{id}/jobs/{n}/finish",
+    "POST /api/cli/host/phones/{serial}",
+    "PUT /api/cli/host/phones/{serial}/screen",
+]
+
+/// The API on its own port.
+pub layer Api(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, place: Place): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut r: http.RouterBuilder) fails { http.RouteConflict } { add_routes(mut r, API_ROUTES)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer.into_json_error() }
+        Broker { hub, place: place.clone() }.answer_api(req) catch {
+            Refused { status, code, message } => http.Response.error_json(status, code, message),
+            http.Answered { answer } => answer.into_json_error(),
+            std.sys.IoError { .. } => http.Response.error_json(500, "disk", "The server could not use its storage."),
+            std.os.Errno { .. } => http.Response.error_json(500, "random", "The server could not make a secret."),
+        }
+    }
+}
+
+/// Registers `routes`, each a method and a pattern, under their index.
+fn add_routes(mut r: http.RouterBuilder, routes: [str]) fails { http.RouteConflict } {
+    for i in 0..routes.len() {
+        let words = routes[i].split(" ")
+        let method: http.Method = match words[0] {
+            "GET" => .Get,
+            "POST" => .Post,
+            "PUT" => .Put,
+            "PATCH" => .Patch,
+            _ => .Delete,
+        }
+        r.add(method, words[1], i.to_u32())?
+    }
+}
+
+/// A new secret. Only its hash is kept.
+fn new_secret() -> str needs { std.sys.Random } fails { std.os.Errno } { "aft_${std.enc.hex_str(std.sys.Random.bytes(32)?)}" }
+fn new_id() -> str needs { std.sys.Random } fails { std.os.Errno } { std.enc.hex_str(std.sys.Random.bytes(4)?) }
+pub fn hash_of(secret: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(secret))) }
+
+fn ok<T: std.Json>(value: T) -> http.Response { http.Response.json(200, value) }
+
+fn text_param(req: http.Request, i: u64) -> str { req.param(i) ?? "" }
+
+fn whole_number(text: str) -> u64 fails { Refused } {
+    std.num.parse_u64(text) catch { _ => fail refused(400, "bad_number", "$text is not a number.") }
+}
+
+/// The value of `key` in the query, or 0.
+fn query_number(req: http.Request, key: str) -> u64 fails { Refused } {
+    let query = std.text.from_utf8_lossy(req.query().to_vec())
+    let value = std.url.query_param(query, key) catch { _ => return 0 }
+    whole_number(value)?
+}
+
+/// Part of a stored file. `x-more` says whether to ask again at once.
+fn piece(path: str, from: u64) -> http.Response needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = read_at(path, from)?
+    let more = bytes.len() == PIECE
+    http.Response.bytes(200, bytes).with_content_type("application/octet-stream").with_header("x-more", if more { "1" } else { "0" })
+}
+
+/// Streams a job may leave behind.
+fn known_stream(name: str) -> str fails { Refused } {
+    if !(name == "out" || name == "err" || name == "png") { fail refused(404, "no_such_output", "A job keeps out, err or png, not $name.") }
+    name.clone()
+}
+
+fn Broker.answer_api(b: Broker, req: http.Request) -> http.Response
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError, std.os.Errno } {
+    let now = now_ms()
+    let route = API_ROUTES[req.route_id().to_u64()]
+    match route {
+        "GET /api/cli/health" => { return ok(Done {}) },
+        "POST /api/cli/sign-in" => { return ok(b.start_sign_in(req.json<SignInAsk>()?, now)?) },
+        "POST /api/cli/sign-in/check" => { return ok(b.check_sign_in(req.json<SignInCheck>()?, now)?) },
+        _ => {},
+    }
+    let hash = hash_of(req.bearer() ?? "")
+    let .Some(me) = b.with({ mut h => h.state.keys.who(hash, now) }) else {
+        fail refused(401, "signed_out", "Sign in with `android-fleet login`, or set ANDROID_FLEET_TOKEN to an access key.")
+    }
+    if route.contains("/host/") {
+        if !me.host { fail refused(403, "not_a_host", "This machine may not offer phones. Sign in again with `android-fleet login --host`.") }
+        return b.answer_host(route, req, me, now)?
+    }
+    if route.contains("/phones") { return b.answer_phones(route, req, me, now)? }
+    if route.contains("/loans/") { return b.answer_loan(route, req, me, now)? }
+    match route {
+        "GET /api/cli/me" => ok(Me { name: me.name.clone(), host: me.host, outside: me.outside, version: VERSION }),
+        "DELETE /api/cli/me" => {
+            b.change({ mut h => try h.state.keys.remove(me.id) })?
+            ok(Done {})
+        },
+        "GET /api/cli/fleet" => ok(b.with({ mut h => h.fleet_view(.Some(me.clone()), now) })),
+        _ => ok(b.lend(req.json<LoanAsk>()?, me, now)?),
+    }
+}
+
+fn Broker.start_sign_in(b: Broker, ask: SignInAsk, now: u64) -> SignInStarted
+    needs { std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { Refused, std.os.Errno } {
+    let device = new_secret()?
+    let hash = hash_of(device)
+    let code = code_from(std.sys.Random.bytes(8)?)
+    b.change({ mut h => try h.state.keys.ask(hash, code, ask.name, ask.host, now) })?
+    SignInStarted { device, url: "${b.place.url}/?code=$code", code, expires_ms: SIGN_IN_TTL_MS }
+}
+
+fn Broker.check_sign_in(b: Broker, check: SignInCheck, now: u64) -> SignInAnswer
+    needs { std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { Refused, std.os.Errno } {
+    let token = new_secret()?
+    let device = hash_of(check.device)
+    let kept = hash_of(token)
+    match b.with({ mut h => try h.state.keys.collect(device, kept, now) })? {
+        .Some(a) => {
+            b.save()
+            SignInAnswer { approved: true, token, name: a.name.clone() }
+        },
+        .None => SignInAnswer { approved: false },
+    }
+}
+
+fn Broker.lend(b: Broker, ask: LoanAsk, me: Access, now: u64) -> LoanView
+    needs { std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { Refused, std.os.Errno, std.sys.IoError } {
+    let owner = clean_name(ask.owner)?
+    if me.key { owner = "${me.name}: $owner" }
+    if ask.task.len() > 200 { fail refused(400, "long_task", "Describe the task in at most 200 characters.") }
+    if ask.ttl_ms < SILENT_MIN_MS || ask.ttl_ms > SILENT_MAX_MS { fail refused(400, "bad_ttl", "A borrower may be silent for 10 seconds to 15 minutes.") }
+    let id = new_id()?
+    let want = ask.want.clone()
+    if me.outside { want.isolated = true }
+    let longer: Option<Ask> = if ask.ask_ms > 0 { .Some(Ask { ms: ask.ask_ms, why: ask.why.clone() }) } else { .None }
+    std.sys.Fs.make_dir_all("${b.loan_dir(id)}/files")?
+    let lent = b.change({ mut h => try h.state.fleet.request(id, owner, ask.task, want.clone(), ask.ttl_ms, longer.clone(), now, me.id) })
+    if lent is .Err(why) {
+        std.sys.Fs.remove_tree(b.loan_dir(id))?
+        fail why.clone()
+    }
+    b.show_loan(id, me)?
+}
+
+/// A loan as its borrower sees it. Another borrower's loan does not exist for it.
+fn Broker.show_loan(b: Broker, id: str, me: Access) -> LoanView fails { Refused } {
+    b.with({ mut h => h.loan_of(id, me.id) }) ?? fail refused(404, "no_such_loan", "This machine has no loan called $id.")
+}
+
+fn Broker.answer_loan(b: Broker, route: str, req: http.Request, me: Access, now: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError } {
+    let id = text_param(req, 0)
+    let loan = b.show_loan(id, me)?
+    // Any request about a loan shows that its borrower is still there. An ended loan stays ended.
+    let _ = b.with({ mut h => try h.state.fleet.renew(id, now) })
+    match route {
+        "GET /api/cli/loans/{id}" => {},
+        "DELETE /api/cli/loans/{id}" => b.change({ mut h => try h.state.fleet.end_loan(id, RETURNED, now) })?,
+        "POST /api/cli/loans/{id}/ask" => {
+            let more = req.json<MoreTime>()?
+            b.change({ mut h => try h.state.fleet.ask_longer(id, Ask { ms: more.ms, why: more.why.clone() }) })?
+        },
+        "POST /api/cli/loans/{id}/jobs" => {
+            let job = req.json<JobAsk>()?
+            check_job(job, loan)?
+            let n = b.change({ mut h => try h.state.fleet.add_job(id, job.title, job.work.clone(), job.timeout_ms, now) })?
+            return ok(JobAdded { n })
+        },
+        "DELETE /api/cli/loans/{id}/jobs/{n}" => {
+            let n = whole_number(text_param(req, 1))?
+            b.change({ mut h => try h.state.fleet.stop_job(id, n, now) })?
+        },
+        "GET /api/cli/loans/{id}/jobs/{n}/{stream}" => {
+            let n = whole_number(text_param(req, 1))?
+            return piece(b.output_path(id, n, known_stream(text_param(req, 2))?), query_number(req, "from")?)?
+        },
+        _ => {
+            if loan.state is .Ended { fail refused(409, "loan_ended", "Loan $id is over: ${loan.reason}.") }
+            let at = query_number(req, "at")?
+            let path = b.upload_path(id, text_param(req, 1))
+            if at + req.body_bytes().len() > FILE_MAX { fail refused(413, "file_too_large", "A file may be at most 2 GB.") }
+            if at == 0 && std.sys.Fs.list("${b.loan_dir(id)}/files")?.len() >= FILES_MAX { fail refused(409, "too_many_files", "A loan may hold at most $FILES_MAX files.") }
+            append_at(path, at, req.body_bytes())?
+        },
+    }
+    ok(b.show_loan(id, me)?)
+}
+
+/// Refuses jobs only the server may queue, and ones that could never run.
+fn check_job(job: JobAsk, loan: LoanView) fails { Refused } {
+    if job.work is .Prepare | .Cleanup { fail refused(400, "bad_job", "Preparing and cleaning a phone happen on their own.") }
+    if job.timeout_ms == 0 || job.timeout_ms > LONGEST_JOB_MS { fail refused(400, "bad_timeout", "A job may run for up to 24 hours.") }
+    if job.title.len() > 500 { fail refused(400, "long_title", "A job's title is at most 500 characters.") }
+    if loan.jobs.len() >= JOBS_MAX { fail refused(409, "too_many_jobs", "A loan may run at most $JOBS_MAX jobs.") }
+}
+
+fn Broker.answer_phones(b: Broker, route: str, req: http.Request, me: Access, now: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError } {
+    if me.outside { fail refused(403, "outside", "Only the owner's machines may manage phones.") }
+    if route == "GET /api/cli/phones/{serial}/screen" {
+        return piece(b.screen_path(b.serial_of(text_param(req, 0))?), query_number(req, "from")?)?
+    }
+    b.manage_phone(req, now)?
+    ok(Done {})
+}
+
+fn Hub.loan_of(h: Hub, id: str, access: str) -> Option<LoanView> {
+    let i = h.state.fleet.loan_at(id)?
+    if h.state.fleet.loans[i].access != access { return .None }
+    .Some(h.state.fleet.loan_view(h.state.fleet.loans[i]))
+}
+
+fn Hub.serial_of(h: Hub, key: str) -> Option<str> {
+    let i = h.state.fleet.phone_at(key)?
+    .Some(h.state.fleet.phones[i].serial.clone())
+}
+
+/// The serial of the phone `key` names, by serial or name.
+fn Broker.serial_of(b: Broker, key: str) -> str fails { Refused } {
+    b.with({ mut h => h.serial_of(key) }) ?? fail refused(404, "no_such_phone", "The fleet has no phone called $key.")
+}
+
+/// Adds, changes or removes a phone, or asks for a picture of its screen. The page and the command
+/// line share it.
+fn Broker.manage_phone(b: Broker, req: http.Request, now: u64) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered } {
+    let key = text_param(req, 0)
+    match req.method() {
+        .Post => {
+            if key.len() > 0 {
+                let serial = b.serial_of(key)?
+                b.with({ mut h => h.ask(serial, .Shot) })
+                return
+            }
+            let ask = req.json<PhoneAsk>()?
+            b.change({ mut h =>
+                let plugged = h.seen.find_index({ s => s.device.serial == ask.serial })
+                let added = try h.state.fleet.add_phone(ask.serial, ask.name, now)
+                if added is .Ok(_) && plugged is .Some(i) {
+                    let machine = h.seen[i].machine.clone()
+                    h.see(machine, h.seen_on(machine), .None, now)
+                }
+                added
+            })?
+        },
+        .Delete => {
+            b.change({ mut h => try h.state.fleet.remove_phone(key) })?
+        },
+        _ => {
+            let change = req.json<PhoneChange>()?
+            let serial = b.serial_of(key)?
+            if change.name is .Some(name) { b.change({ mut h => try h.state.fleet.rename_phone(serial, name) })? }
+            if change.paused is .Some(paused) { b.change({ mut h => try h.state.fleet.pause_phone(serial, paused) })? }
+        },
+    }
+}
+
+/// Requests from a machine that offers phones.
+fn Broker.answer_host(b: Broker, route: str, req: http.Request, me: Access, now: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError } {
+    let id = text_param(req, 0)
+    match route {
+        "POST /api/cli/host/sync" => { return ok(b.sync(req.json<Sync>()?, me.name, now)) },
+        "POST /api/cli/host/phones/{serial}" => {
+            let found = req.json<Found>()?
+            b.need_attached(id, me.name)?
+            b.change({ mut h => h.learn(id, found.clone()) })
+        },
+        "PUT /api/cli/host/phones/{serial}/screen" => {
+            b.need_attached(id, me.name)?
+            std.sys.Fs.write_atomic(b.screen_path(id), req.body_bytes())?
+            b.with({ mut h => h.state.fleet.set_shot(id, now) })
+        },
+        "GET /api/cli/host/loans/{id}/files/{name}" => {
+            b.need_phone_of(id, me.name)?
+            return piece(b.upload_path(id, text_param(req, 1)), query_number(req, "from")?)?
+        },
+        "PUT /api/cli/host/loans/{id}/jobs/{n}/{stream}" => {
+            b.need_phone_of(id, me.name)?
+            append_at(b.output_path(id, whole_number(text_param(req, 1))?, known_stream(text_param(req, 2))?), query_number(req, "at")?, req.body_bytes())?
+        },
+        _ => {
+            b.need_phone_of(id, me.name)?
+            let n = whole_number(text_param(req, 1))?
+            let out = req.json<Outcome>()?
+            if out.exit_code == .Some(0) { b.keep_shot(id, n, now)? }
+            b.change({ mut h => h.state.fleet.finish(id, n, me.name, out.clone(), now) })
+        },
+    }
+    ok(Done {})
+}
+
+/// Takes in what a machine reports and tells it what to do next.
+fn Broker.sync(b: Broker, report: Sync, machine: str, now: u64) -> Orders needs { std.sys.Fs, std.sys.Stdio } {
+    let (orders, changed) = b.with({ mut h =>
+        let before = h.state.fleet.clone()
+        h.see(machine, report.attached, .Some(report.running.clone()), now)
+        if h.state.fleet.machines.find_index({ m => m.name == machine }) is .Some(m) {
+            h.state.fleet.machines[m].version = report.version.clone()
+            h.state.fleet.machines[m].error = report.error.clone()
+        }
+        h.tick(now)
+        let orders = Orders { errands: h.take_errands(machine), busy: h.state.fleet.busy_on(machine) }
+        while h.state.fleet.take(machine, now) is .Some(job) { orders.jobs.push(job.clone()) }
+        for r in report.running {
+            if h.state.fleet.stopping(r.loan, r.n) { orders.stop.push(r.clone()) }
+        }
+        (orders, h.state.fleet.loans != before.loans || h.state.fleet.phones.len() != before.phones.len())
+    })
+    if changed { b.save() }
+    orders
+}
+
+/// Only the machine a phone is plugged into may speak for it.
+fn Broker.need_attached(b: Broker, serial: str, machine: str) fails { Refused } {
+    if !b.with({ mut h => h.state.fleet.phones.any({ p => p.serial == serial && p.machine == machine }) }) {
+        fail refused(404, "not_here", "Phone $serial is not plugged into $machine.")
+    }
+}
+
+fn Broker.need_phone_of(b: Broker, id: str, machine: str) fails { Refused } {
+    let here = b.with({ mut h =>
+        match h.state.fleet.loan_at(id) {
+            .Some(i) => h.state.fleet.loans[i].jobs.any({ j => j.machine == machine }),
+            .None => false,
+        }
+    })
+    if !here { fail refused(404, "not_here", "$machine has no work for loan $id.") }
+}
+
+/// A picture a borrower took is also the newest one of that phone's screen.
+fn Broker.keep_shot(b: Broker, id: str, n: u64, now: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let serial = b.with({ mut h =>
+        match h.state.fleet.loan_at(id) {
+            .Some(i) => if n < h.state.fleet.loans[i].jobs.len() && h.state.fleet.loans[i].jobs[n].work is .Screenshot { h.state.fleet.loans[i].phone.clone() } else { "" },
+            .None => "",
+        }
+    })
+    if serial.len() == 0 { return }
+    let _ = std.sys.Fs.copy_file(b.output_path(id, n, "png"), b.screen_path(serial))?
+    b.with({ mut h => h.state.fleet.set_shot(serial, now) })
+}

@@ -1,0 +1,66 @@
+namespace fleet
+
+fn code_err<T>(r: Result<T, Refused>) -> str {
+    match r { .Ok(_) => "ok", .Err(e) => e.code.clone() }
+}
+
+test "a machine signs in with a code and gets its secret once" {
+    let k = Keys {}
+    k.ask("poll", "KXQT-7M2P", "desk", true, 10)?
+    assert k.collect("poll", "secret", 11)? is .None
+    k.approve(" kxqt-7m2p ", "id1", false, 12)?
+    assert k.who("", 13) is .None
+    let .Some(a) = k.collect("poll", "secret", 14)? else { fail refused(500, "none", "") }
+    assert a.name == "desk" && a.host && !a.outside && !a.key
+    assert code_err(try k.collect("poll", "other", 15)) == "sign_in_expired"
+    assert (k.who("secret", 20) ?? a).used_at == 20
+    // Signing in again under the same name replaces the earlier access.
+    k.ask("again", "NEXT", "desk", true, 20)?
+    k.approve("NEXT", "id2", false, 20)?
+    assert k.access.len() == 1 && k.access[0].id == "id2"
+    let _ = k.collect("again", "secret", 20)?
+    k.remove("id2")?
+    assert k.who("secret", 21) is .None
+    assert code_err(try k.remove("id2")) == "no_such_access"
+}
+
+test "a refused, expired or withdrawn sign-in gives nothing" {
+    let k = Keys {}
+    k.ask("a", "AAAA-AAAA", "one", false, 10)?
+    k.refuse("AAAA-AAAA", 11)?
+    assert code_err(try k.collect("a", "s", 12)) == "sign_in_refused"
+    k.ask("b", "BBBB-BBBB", "two", false, 20)?
+    assert code_err(try k.approve("BBBB-BBBB", "x", false, 20 + SIGN_IN_TTL_MS + 1)) == "no_such_code"
+    k.ask("c", "CCCC-CCCC", "three", false, 30)?
+    k.approve("CCCC-CCCC", "y", false, 31)?
+    k.remove("y")?
+    assert code_err(try k.collect("c", "s", 32)) == "sign_in_refused"
+    assert k.access.is_empty()
+}
+
+test "waiting sign-ins are limited, and asking again replaces the earlier one" {
+    let k = Keys {}
+    for i in 0u64..PENDING_MAX { k.ask("h$i", "C$i", "m$i", false, 10)? }
+    assert code_err(try k.ask("h", "C", "one more", false, 11)) == "too_many_sign_ins"
+    k.ask("h", "C", "m3", false, 11)?
+    assert k.sign_ins.len() == PENDING_MAX
+    k.ask("late", "D", "late", false, 11 + SIGN_IN_TTL_MS)?
+    assert k.sign_ins.len() == 2
+}
+
+test "keys are for outside, and an outside machine cannot offer phones" {
+    let k = Keys {}
+    k.make_key("k1", "ci", "hash", 5)?
+    let .Some(a) = k.who("hash", 6) else { fail refused(500, "none", "") }
+    assert a.outside && a.key && !a.host
+    assert code_err(try k.make_key("k2", "ci", "h2", 5)) == "name_taken"
+    k.ask("p", "CODE", "cloud box", true, 5)?
+    assert code_err(try k.approve("CODE", "id", true, 6)) == "outside_host"
+}
+
+test "codes and names are safe to show" {
+    assert code_from([0, 1, 2, 3, 27, 28, 29, 255]) == "BCDF-9BCF"
+    assert code_err(try clean_name("  ")) == "bad_name"
+    assert code_err(try clean_name("a\nb")) == "bad_name"
+    assert clean_name(" devbox ")? == "desk"
+}

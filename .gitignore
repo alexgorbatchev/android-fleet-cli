@@ -1,0 +1,10 @@
+.tmp/
+.cache/
+.state/
+.blood/
+bin/
+dist/
+node_modules/
+coverage/
+# Generated from web/dist by `just web build`
+src/hub/assets.blood

@@ -1,0 +1,80 @@
+/// Which phones satisfy a request, and how to say why none does.
+namespace fleet
+
+/// The least charge a phone needs before it is lent out.
+pub const MIN_BATTERY: u64 = 15
+
+/// The battery temperature, in tenths of a degree, above which a phone rests.
+pub const MAX_TEMP: i64 = 430
+
+const FEATURE_PREFIXES: [str; 4] = ["android.hardware.", "android.software.", "com.google.android.feature.", "android."]
+
+fn contains_fold(text: str, part: str) -> bool {
+    std.text.ascii_lower_str(text).contains(std.text.ascii_lower_str(part))
+}
+
+/// `nfc` names `android.hardware.nfc`, and `vulkan` names `android.hardware.vulkan.version`.
+/// A full feature name always works.
+pub fn feature_matches(feature: str, asked: str) -> bool {
+    let want = std.text.ascii_lower_str(asked)
+    let have = std.text.ascii_lower_str(feature)
+    if have == want || have.starts_with("$want.") { return true }
+    for prefix in FEATURE_PREFIXES {
+        if have.starts_with(prefix) {
+            let short: str = have[prefix.len()..].clone()
+            if short == want || short.starts_with("$want.") { return true }
+        }
+    }
+    false
+}
+
+/// The first requirement in `want` that `phone` does not meet, in words, or `None` when it meets
+/// them all. A phone that was never read meets only a request for its own name.
+pub fn Phone.mismatch(phone: Phone, want: Want) -> Option<str> {
+    if want.phone.len() > 0 && want.phone != phone.name && want.phone != phone.serial {
+        return .Some("is not named ${want.phone}")
+    }
+    if want.isolated && !phone.isolated { return .Some("is not kept off the home network") }
+    let asks = want.model.len() > 0 || want.android.len() > 0 || want.min_sdk > 0 || want.abis.len() > 0 || want.gpu.len() > 0 || want.features.len() > 0
+    if !asks { return .None }
+    let .Some(facts) = phone.facts.clone() else { return .Some("has not been read yet") }
+    if want.model.len() > 0 && !contains_fold(facts.model, want.model) {
+        return .Some("is a ${facts.model}")
+    }
+    if want.android.len() > 0 && facts.android != want.android && !facts.android.starts_with("${want.android}.") {
+        return .Some("runs Android ${facts.android}")
+    }
+    if facts.sdk < want.min_sdk {
+        return .Some("runs API ${facts.sdk}, below ${want.min_sdk}")
+    }
+    if want.abis.len() > 0 && !want.abis.any({ abi => facts.abis.contains(abi) }) {
+        return .Some("does not run ${std.text.join(want.abis, " or ")}")
+    }
+    if want.gpu.len() > 0 && !contains_fold(facts.gpu, want.gpu) {
+        return .Some("has a ${facts.gpu} GPU")
+    }
+    for asked in want.features {
+        if !facts.features.any({ f => feature_matches(f, asked) }) {
+            return .Some("has no $asked")
+        }
+    }
+    .None
+}
+
+/// Why `phone` cannot be lent right now whatever was asked, or `None` when it can.
+pub fn Phone.unready(phone: Phone) -> Option<str> {
+    if phone.paused { return .Some("paused") }
+    if phone.trouble.len() > 0 { return .Some("needs attention") }
+    match phone.link {
+        .Offline => return .Some("disconnected"),
+        .Unauthorized => return .Some("waiting for its debugging prompt"),
+        .NoPermission => return .Some("blocked by USB permissions"),
+        .Online => {},
+    }
+    if phone.facts is .None { return .Some("being read") }
+    if phone.battery is .Some(b) {
+        if b.level < MIN_BATTERY { return .Some("charging, ${b.level}%") }
+        if b.temp > MAX_TEMP { return .Some("cooling down") }
+    }
+    .None
+}

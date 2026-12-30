@@ -1,0 +1,548 @@
+/// The fleet: a state machine with no I/O. The server holds one behind a lock, so every rule about
+/// who may use which phone lives here and is tested without hardware.
+namespace fleet
+
+/// Ended loans kept for the history list.
+pub const HISTORY: u64 = 200
+
+/// Why a loan ended when its phone went away.
+pub const UNPLUGGED: str = "the phone was unplugged"
+
+/// The error of a job whose machine restarted while it ran.
+pub const JOB_LOST: str = "The machine holding the phone lost this job."
+
+/// How long a phone may be kept without the owner's approval.
+pub const LOAN_LIMIT_MS: u64 = 1_800_000
+
+/// The longest loan the owner can be asked for.
+pub const LOAN_MAX_MS: u64 = 86_400_000
+
+/// How long a phone or its machine may be out of touch before its loan ends.
+const AWAY_MS: u64 = 30_000
+
+/// How long a machine may be silent before its phones count as disconnected.
+const MACHINE_SILENT_MS: u64 = 15_000
+
+const PREPARE_TIMEOUT_MS: u64 = 60_000
+const CLEANUP_TIMEOUT_MS: u64 = 120_000
+const CLEANUP_TRIES: u64 = 3
+const CLEANUP_RETRY_MS: u64 = 10_000
+
+@derive(Eq, Show, std.Json)
+pub struct Fleet {
+    pub machines: Vec<Machine> = []
+    pub phones: Vec<Phone> = []
+    /// Oldest first, so waiting loans are served in the order they arrived.
+    pub loans: Vec<Loan> = []
+}
+
+/// A request the fleet refuses. `code` is stable for programs and `message` is for people.
+@derive(Eq, Show)
+pub struct Refused {
+    pub status: u16
+    pub code: str
+    pub message: str
+}
+
+/// A job a machine has taken, with what it needs to run it.
+@derive(Eq, Show, std.Json)
+pub struct Taken {
+    pub loan: str
+    pub n: u64
+    pub serial: str
+    pub work: Work
+    pub timeout_ms: u64
+    pub baseline: Option<Vec<str>>
+    /// Paths the loan copied files to, for `Cleanup` to remove.
+    pub pushed: Vec<str>
+}
+
+/// How a job ended. `apps` carries the list `Prepare` read, `apk` what `Install` installed.
+@derive(Eq, Show, std.Json)
+pub struct Outcome {
+    pub exit_code: Option<i64> = .None
+    pub error: str = ""
+    pub apps: Option<Vec<str>> = .None
+    pub apk: Option<Apk> = .None
+    pub tests: Option<TestTally> = .None
+}
+
+fn refused(status: u16, code: str, message: str) -> Refused {
+    Refused { status, code: code.clone(), message: message.clone() }
+}
+
+pub fn Fleet.phone_at(f: Fleet, key: str) -> Option<u64> {
+    f.phones.find_index({ p => p.serial == key || p.name == key })
+}
+
+pub fn Fleet.loan_at(f: Fleet, id: str) -> Option<u64> {
+    f.loans.find_index({ l => l.id == id })
+}
+
+/// The live loan holding `serial`, if any.
+pub fn Fleet.holder(f: Fleet, serial: str) -> Option<u64> {
+    f.loans.find_index({ l => l.phone == serial && l.state is .Preparing | .Active | .Cleaning })
+}
+
+fn valid_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > 40 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+        if !plain { return false }
+    }
+    true
+}
+
+fn check_name(f: Fleet, serial: str, name: str) fails { Refused } {
+    if !valid_name(name) {
+        fail refused(400, "bad_name", "A phone's name is 1 to 40 lowercase letters, digits and dashes.")
+    }
+    if f.phones.any({ p => p.serial != serial && (p.name == name || p.serial == name) }) {
+        fail refused(409, "name_taken", "Another phone is already called $name.")
+    }
+}
+
+pub fn Fleet.add_phone(mut f: Fleet, serial: str, name: str, now: u64) fails { Refused } {
+    if serial.len() == 0 { fail refused(400, "bad_serial", "Name the serial number of an attached phone.") }
+    if f.phones.any({ p => p.serial == serial }) {
+        fail refused(409, "already_added", "$serial is already in the fleet.")
+    }
+    check_name(f, serial, name)?
+    f.phones.push(Phone { serial: serial.clone(), name: name.clone(), added_at: now })
+}
+
+fn need_phone(f: Fleet, key: str) -> u64 fails { Refused } {
+    f.phone_at(key) ?? fail refused(404, "no_such_phone", "No phone in the fleet is called $key.")
+}
+
+fn need_loan(f: Fleet, id: str) -> u64 fails { Refused } {
+    f.loan_at(id) ?? fail refused(404, "no_such_loan", "There is no loan $id.")
+}
+
+pub fn Fleet.rename_phone(mut f: Fleet, key: str, name: str) fails { Refused } {
+    let i = need_phone(f, key)?
+    check_name(f, f.phones[i].serial.clone(), name)?
+    f.phones[i].name = name.clone()
+}
+
+/// Pausing lets the current loan finish. Resuming also clears whatever trouble was recorded.
+pub fn Fleet.pause_phone(mut f: Fleet, key: str, paused: bool) fails { Refused } {
+    let i = need_phone(f, key)?
+    f.phones[i].paused = paused
+    if !paused { f.phones[i].trouble = "" }
+}
+
+pub fn Fleet.remove_phone(mut f: Fleet, key: str) fails { Refused } {
+    let i = need_phone(f, key)?
+    if f.holder(f.phones[i].serial.clone()) is .Some(_) {
+        fail refused(409, "phone_in_use", "$key is on loan. End its loan first.")
+    }
+    let _ = f.phones.remove(i) ?? return
+}
+
+/// Queues a request for a phone. It is refused at once when no phone in the fleet could ever
+/// satisfy it, so a borrower never waits for something that cannot happen.
+pub fn Fleet.request(mut f: Fleet, id: str, owner: str, task: str, move want: Want, ttl_ms: u64, move ask: Option<Ask>, now: u64, access: str = "") fails { Refused } {
+    if f.phones.len() == 0 {
+        fail refused(409, "no_phones", "The fleet has no phones yet. Add one with `android-fleet phone add`.")
+    }
+    let reasons: Vec<str> = []
+    for p in f.phones {
+        if p.mismatch(want) is .Some(why) { reasons.push("${p.name} $why") }
+    }
+    if reasons.len() == f.phones.len() {
+        fail refused(409, "no_match", "No phone in the fleet matches: ${std.text.join(reasons, ", ")}.")
+    }
+    if ask is .Some(a) { check_ask(a)? }
+    f.loans.push(Loan { id: id.clone(), owner: owner.clone(), access: access.clone(), task: task.clone(), want, ttl_ms, limit_ms: LOAN_LIMIT_MS, ask, created_at: now, renewed_at: now })
+    f.grant(now)
+}
+
+fn check_ask(a: Ask) fails { Refused } {
+    if a.ms <= LOAN_LIMIT_MS || a.ms > LOAN_MAX_MS {
+        fail refused(400, "bad_length", "A loan needs approval only beyond ${LOAN_LIMIT_MS / 60_000} minutes, and cannot exceed ${LOAN_MAX_MS / 3_600_000} hours.")
+    }
+    if a.why.trim().len() == 0 { fail refused(400, "no_reason", "Say why the phone is needed for longer.") }
+}
+
+/// Asks the owner to let a loan run longer. A new request replaces an earlier one.
+pub fn Fleet.ask_longer(mut f: Fleet, id: str, move ask: Ask) fails { Refused } {
+    let i = need_open(f, id)?
+    check_ask(ask)?
+    f.loans[i].ask = .Some(ask)
+}
+
+/// The owner's answer. Approval replaces the limit; a refusal leaves it as it was.
+pub fn Fleet.answer_ask(mut f: Fleet, id: str, approve: bool) fails { Refused } {
+    let i = need_open(f, id)?
+    let .Some(ask) = f.loans[i].ask.clone() else {
+        fail refused(409, "nothing_asked", "Loan $id has not asked for more time.")
+    }
+    if approve { f.loans[i].limit_ms = ask.ms }
+    ask.state = if approve { .Approved } else { .Refused }
+    f.loans[i].ask = .Some(ask)
+}
+
+fn need_open(f: Fleet, id: str) -> u64 fails { Refused } {
+    let i = need_loan(f, id)?
+    if f.loans[i].state is .Cleaning | .Ended {
+        fail refused(409, "loan_ended", "Loan $id has ended: ${f.loans[i].reason}.")
+    }
+    i
+}
+
+/// Lends free phones to waiting loans, oldest request first. Among the phones that fit, the one
+/// used longest ago goes first, so wear spreads across the fleet.
+fn Fleet.grant(mut f: Fleet, now: u64) {
+    for i in 0..f.loans.len() {
+        if f.loans[i].state is .Waiting {
+            let best: Option<u64> = .None
+            for p in 0..f.phones.len() {
+                let free = f.phones[p].unready() is .None && f.holder(f.phones[p].serial.clone()) is .None
+                if free && f.phones[p].mismatch(f.loans[i].want) is .None {
+                    let sooner = match best {
+                        .Some(b) => f.phones[p].used_at < f.phones[b].used_at,
+                        .None => true,
+                    }
+                    if sooner { best = .Some(p) }
+                }
+            }
+            if best is .Some(p) {
+                f.phones[p].used_at = now
+                f.loans[i].phone = f.phones[p].serial.clone()
+                f.loans[i].state = .Preparing
+                f.loans[i].granted_at = now
+                let _ = push_job(mut f.loans[i], "Prepare the phone", .Prepare, PREPARE_TIMEOUT_MS, now)
+            }
+        }
+    }
+}
+
+fn push_job(mut l: Loan, title: str, move work: Work, timeout_ms: u64, now: u64) -> u64 {
+    let n = l.jobs.len()
+    l.jobs.push(Job { n, title: title.clone(), work, timeout_ms, created_at: now })
+    n
+}
+
+/// Keeps a loan alive. An ended loan stays ended.
+pub fn Fleet.renew(mut f: Fleet, id: str, now: u64) fails { Refused } {
+    let i = need_loan(f, id)?
+    f.loans[i].renewed_at = now
+}
+
+/// Queues work on a borrowed phone and returns the job's number.
+pub fn Fleet.add_job(mut f: Fleet, id: str, title: str, move work: Work, timeout_ms: u64, now: u64) -> u64 fails { Refused } {
+    let i = need_open(f, id)?
+    if f.loans[i].state is .Waiting { fail refused(409, "no_phone_yet", "Loan $id is still waiting for a phone.") }
+    f.loans[i].renewed_at = now
+    push_job(mut f.loans[i], title, move work, timeout_ms, now)
+}
+
+/// Ends a loan. A phone it holds is cleaned before anyone else gets it.
+pub fn Fleet.end_loan(mut f: Fleet, id: str, reason: str, now: u64) fails { Refused } {
+    let i = need_loan(f, id)?
+    end_at(mut f, i, reason, now)
+}
+
+fn end_at(mut f: Fleet, i: u64, reason: str, now: u64) {
+    match f.loans[i].state {
+        .Cleaning | .Ended => {},
+        .Waiting => {
+            f.loans[i].state = .Ended
+            f.loans[i].reason = reason.clone()
+            f.loans[i].ended_at = now
+        },
+        .Preparing | .Active => {
+            f.loans[i].state = .Cleaning
+            f.loans[i].reason = reason.clone()
+            for j in mut f.loans[i].jobs {
+                match j.state {
+                    .Queued => {
+                        j.state = .Done
+                        j.error = "The loan ended first."
+                        j.ended_at = now
+                    },
+                    .Running => j.stop = true,
+                    .Done => {},
+                }
+            }
+            let _ = push_job(mut f.loans[i], "Clean the phone", .Cleanup, CLEANUP_TIMEOUT_MS, now)
+        },
+    }
+}
+
+/// Advances time: notices machines that went silent, ends loans that ran out or lost their phone,
+/// then lends out free phones.
+pub fn Fleet.tick(mut f: Fleet, now: u64) {
+    for m in 0..f.machines.len() {
+        let silent = now - std.num.min(now, f.machines[m].seen_at)
+        let name = f.machines[m].name.clone()
+        if silent > MACHINE_SILENT_MS {
+            for p in mut f.phones {
+                if p.machine == name { p.link = .Offline }
+            }
+        }
+        if silent > AWAY_MS { f.lost_jobs(name, [], now) }
+    }
+    for i in 0..f.loans.len() {
+        if f.loans[i].state is .Waiting | .Preparing | .Active {
+            if f.over(f.loans[i], now) is .Some(why) { end_at(mut f, i, why, now) }
+        }
+    }
+    f.grant(now)
+    f.trim()
+}
+
+/// Why a loan must end now, if it must.
+fn Fleet.over(f: Fleet, l: Loan, now: u64) -> Option<str> {
+    if now > l.renewed_at + l.ttl_ms { return .Some("its borrower stopped responding") }
+    if l.state is .Waiting { return .None }
+    if now > l.granted_at + l.limit_ms { return .Some("it reached its limit of ${l.limit_ms / 60_000} minutes") }
+    if l.want.isolated && f.phone_at(l.phone) is .Some(p) && !f.phones[p].isolated {
+        return .Some("the phone joined the home network")
+    }
+    if f.phone_at(l.phone) is .Some(p) && !(f.phones[p].link is .Online) && now > std.num.max(f.phones[p].seen_at, l.granted_at) + AWAY_MS {
+        return .Some(UNPLUGGED.clone())
+    }
+    .None
+}
+
+/// Marks jobs `machine` should be running but is not. The fleet's own steps are tried again; a
+/// borrower's job is not, because it may have half happened.
+fn Fleet.lost_jobs(mut f: Fleet, machine: str, running: Vec<JobRef>, now: u64) {
+    for i in 0..f.loans.len() {
+        for n in 0..f.loans[i].jobs.len() {
+            let known = running.any({ r => r.loan == f.loans[i].id && r.n == n })
+            if f.loans[i].jobs[n].state is .Running && f.loans[i].jobs[n].machine == machine && !known {
+                if f.loans[i].jobs[n].work is .Prepare | .Cleanup && !f.loans[i].jobs[n].stop {
+                    f.loans[i].jobs[n].state = .Queued
+                } else {
+                    f.loans[i].jobs[n].state = .Done
+                    f.loans[i].jobs[n].error = JOB_LOST.clone()
+                    f.loans[i].jobs[n].ended_at = now
+                }
+            }
+        }
+    }
+}
+
+/// Drops the oldest ended loans beyond `HISTORY`.
+fn Fleet.trim(mut f: Fleet) {
+    let ended = f.loans.count({ l => l.state is .Ended })
+    if ended <= HISTORY { return }
+    let drop = ended - HISTORY
+    f.loans.retain({ l =>
+        if drop > 0 && l.state is .Ended {
+            drop -= 1
+            false
+        } else { true }
+    })
+}
+
+/// The next job `machine` may run, as its loan and number: one at a time per phone, in order, and
+/// only while the phone is reachable.
+pub fn Fleet.next_job(f: Fleet, machine: str, now: u64) -> Option<(u64, u64)> {
+    for i in 0..f.loans.len() {
+        let holding = f.loans[i].state is .Preparing | .Active | .Cleaning
+        if holding && !f.loans[i].jobs.any({ j => j.state is .Running }) && f.reachable(f.loans[i].phone, machine) {
+            if f.loans[i].jobs.find_index({ j => j.state is .Queued }) is .Some(n) {
+                if f.loans[i].jobs[n].not_before <= now { return .Some((i, n)) }
+            }
+        }
+    }
+    .None
+}
+
+/// Hands `machine` its next job, marked as running.
+pub fn Fleet.take(mut f: Fleet, machine: str, now: u64) -> Option<Taken> {
+    let (i, n) = f.next_job(machine, now)?
+    f.loans[i].jobs[n].state = .Running
+    f.loans[i].jobs[n].started_at = now
+    f.loans[i].jobs[n].machine = machine.clone()
+    .Some(Taken {
+        loan: f.loans[i].id.clone(),
+        n,
+        serial: f.loans[i].phone.clone(),
+        work: f.loans[i].jobs[n].work.clone(),
+        timeout_ms: f.loans[i].jobs[n].timeout_ms,
+        baseline: f.loans[i].baseline.clone(),
+        pushed: pushed_paths(f.loans[i]),
+    })
+}
+
+fn pushed_paths(l: Loan) -> Vec<str> {
+    let out: Vec<str> = []
+    for j in l.jobs {
+        if j.work is .Push { path, .. } { out.push(path.clone()) }
+    }
+    out
+}
+
+/// Stops one job a borrower no longer wants. A job that already ended is left alone.
+pub fn Fleet.stop_job(mut f: Fleet, id: str, n: u64, now: u64) fails { Refused } {
+    let i = need_loan(f, id)?
+    if n >= f.loans[i].jobs.len() { fail refused(404, "no_such_job", "Loan $id has no job $n.") }
+    if f.loans[i].jobs[n].work is .Prepare | .Cleanup { fail refused(409, "not_yours", "That step belongs to the fleet.") }
+    match f.loans[i].jobs[n].state {
+        .Queued => {
+            f.loans[i].jobs[n].state = .Done
+            f.loans[i].jobs[n].error = "It was stopped before it started."
+            f.loans[i].jobs[n].ended_at = now
+        },
+        .Running => f.loans[i].jobs[n].stop = true,
+        .Done => {},
+    }
+}
+
+fn Fleet.reachable(f: Fleet, serial: str, machine: str) -> bool {
+    f.phones.any({ p => p.serial == serial && p.machine == machine && p.link is .Online })
+}
+
+/// Whether a running job should stop, because its loan ended or its borrower said so.
+pub fn Fleet.stopping(f: Fleet, id: str, n: u64) -> bool {
+    match f.loan_at(id) {
+        .Some(i) => n >= f.loans[i].jobs.len() || f.loans[i].jobs[n].stop,
+        .None => true,
+    }
+}
+
+/// Records how a job ended and moves its loan along. A report about a job that was given up in the
+/// meantime changes nothing.
+pub fn Fleet.finish(mut f: Fleet, id: str, n: u64, machine: str, move out: Outcome, now: u64) {
+    let .Some(i) = f.loan_at(id) else { return }
+    if n >= f.loans[i].jobs.len() || !(f.loans[i].jobs[n].state is .Running) || f.loans[i].jobs[n].machine != machine { return }
+    let ok = out.error.len() == 0 && (out.exit_code ?? 1) == 0
+    f.loans[i].jobs[n].state = .Done
+    f.loans[i].jobs[n].exit_code = out.exit_code
+    f.loans[i].jobs[n].error = out.error.clone()
+    f.loans[i].jobs[n].apk = out.apk.clone()
+    f.loans[i].jobs[n].tests = out.tests.clone()
+    f.loans[i].jobs[n].ended_at = now
+    match f.loans[i].jobs[n].work.clone() {
+        .Prepare => {
+            if ok {
+                f.loans[i].baseline = out.apps.clone()
+                if f.loans[i].state is .Preparing { f.loans[i].state = .Active }
+            } else if f.loans[i].state is .Preparing {
+                // The borrower did nothing wrong, so it goes back in line for another phone.
+                f.trouble(f.loans[i].phone.clone(), "It could not be prepared: ${out.error}")
+                f.loans[i].state = .Waiting
+                f.loans[i].phone = ""
+                f.loans[i].granted_at = 0
+            }
+        },
+        .Cleanup => f.finish_cleanup(i, ok, out.error, now),
+        _ => {},
+    }
+    f.grant(now)
+}
+
+fn Fleet.finish_cleanup(mut f: Fleet, i: u64, ok: bool, error: str, now: u64) {
+    if !ok {
+        f.loans[i].cleanups += 1
+        if f.loans[i].cleanups < CLEANUP_TRIES {
+            let n = push_job(mut f.loans[i], "Clean the phone again", .Cleanup, CLEANUP_TIMEOUT_MS, now)
+            f.loans[i].jobs[n].not_before = now + CLEANUP_RETRY_MS
+            return
+        }
+        f.trouble(f.loans[i].phone.clone(), "It could not be cleaned: $error")
+    }
+    f.loans[i].state = .Ended
+    f.loans[i].ended_at = now
+}
+
+fn Fleet.trouble(mut f: Fleet, serial: str, why: str) {
+    if f.phone_at(serial) is .Some(p) { f.phones[p].trouble = why.clone() }
+}
+
+/// Puts a saved fleet back to work after the server restarts. Machines kept running their jobs and
+/// report them as soon as they reconnect, so everyone just gets fresh time to do so.
+pub fn Fleet.recover(mut f: Fleet, now: u64) {
+    for m in mut f.machines { m.seen_at = now }
+    for p in mut f.phones {
+        if p.link is .Online { p.seen_at = now }
+    }
+    for l in mut f.loans { l.renewed_at = now }
+}
+
+/// Names one job of one loan.
+@derive(Eq, Show, std.Json)
+pub struct JobRef {
+    pub loan: str
+    pub n: u64
+}
+
+/// Whether any phone plugged into `machine` is on loan.
+pub fn Fleet.busy_on(f: Fleet, machine: str) -> bool {
+    f.phones.any({ p => p.machine == machine && f.holder(p.serial) is .Some(_) })
+}
+
+/// The jobs the fleet believes `machine` is running.
+pub fn Fleet.running_on(f: Fleet, machine: str) -> Vec<JobRef> {
+    let out: Vec<JobRef> = []
+    for l in f.loans {
+        for j in l.jobs {
+            if j.state is .Running && j.machine == machine { out.push(JobRef { loan: l.id.clone(), n: j.n }) }
+        }
+    }
+    out
+}
+
+/// One line of `adb devices`.
+@derive(Eq, Show, std.Json)
+pub struct Attached {
+    pub serial: str
+    pub link: Link
+    pub model: str
+    /// Where it is plugged in, such as `5-1`; empty for a phone reached over the network.
+    pub usb: str
+}
+
+/// Takes in what `machine` has plugged in and which jobs it is running. Returns the phones that just
+/// came online there, which need reading. Reconnecting a phone clears its recorded trouble, because
+/// plugging it back in is how people fix one.
+pub fn Fleet.see(mut f: Fleet, machine: str, attached: Vec<Attached>, running: Vec<JobRef>, now: u64) -> Vec<str> {
+    match f.machines.find_index({ m => m.name == machine }) {
+        .Some(m) => f.machines[m].seen_at = now,
+        .None => f.machines.push(Machine { name: machine.clone(), seen_at: now }),
+    }
+    f.lost_jobs(machine, running, now)
+    let fresh: Vec<str> = []
+    for p in mut f.phones {
+        let found: Option<Link> = .None
+        for a in attached {
+            if a.serial == p.serial { found = .Some(a.link) }
+        }
+        if found is .Some(link) {
+            if link is .Online {
+                if !(p.link is .Online) || p.machine != machine {
+                    p.trouble = ""
+                    fresh.push(p.serial.clone())
+                }
+                p.seen_at = now
+            }
+            p.machine = machine.clone()
+            p.link = link
+        } else if p.machine == machine {
+            p.link = .Offline
+        }
+    }
+    fresh
+}
+
+pub fn Fleet.set_facts(mut f: Fleet, serial: str, move facts: Facts) {
+    if f.phone_at(serial) is .Some(i) { f.phones[i].facts = .Some(facts) }
+}
+
+pub fn Fleet.set_battery(mut f: Fleet, serial: str, battery: Battery) {
+    if f.phone_at(serial) is .Some(i) { f.phones[i].battery = .Some(battery) }
+}
+
+pub fn Fleet.set_shot(mut f: Fleet, serial: str, now: u64) {
+    if f.phone_at(serial) is .Some(i) { f.phones[i].shot_at = now }
+}
+
+pub fn Fleet.set_isolated(mut f: Fleet, serial: str, isolated: bool) {
+    if f.phone_at(serial) is .Some(i) { f.phones[i].isolated = isolated }
+}

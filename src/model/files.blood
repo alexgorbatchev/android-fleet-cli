@@ -1,0 +1,46 @@
+/// Files that travel between machines in pieces.
+namespace fleet
+
+/// `text` as a safe file name: anything but letters, digits, dots, dashes and underscores becomes
+/// an underscore, and so does a leading dot.
+pub fn file_name(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || (c == '.' && i > 0)
+        out.push(if plain { text[i..i + 1] } else { "_" })
+    }
+    out
+}
+
+/// Makes the file at `path` hold `bytes` from byte `at` on, which may not lie beyond its end. What it
+/// already has is kept, so a sender that lost the answer can send the same piece again.
+pub fn append_at(path: str, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let there = std.sys.Fs.exists(path)?
+    let size: u64 = if there { std.sys.Fs.stat(path)?.len } else { 0 }
+    if at > size { fail refused(409, "wrong_offset", "The file has $size bytes, so a piece at $at does not fit.") }
+    let have = size - at
+    if there && have >= bytes.len() { return }
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes[have..])?
+}
+
+/// Up to `PIECE` bytes of the file at `path` starting at `from`. A missing file is empty.
+pub fn read_at(path: str, from: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return [] }
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size: u64 = std.sys.Fs.stat_fd(fd)?.len
+    if from >= size { return [] }
+    std.sys.Fs.read_exact_at(fd, from, std.num.min(size - from, PIECE))?
+}
+
+/// Where the last `count` bytes of the file at `path` begin.
+pub fn tail_start(path: str, count: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size: u64 = if std.sys.Fs.exists(path)? { std.sys.Fs.stat(path)?.len } else { 0 }
+    size - std.num.min(size, count)
+}
+
+/// How much of a file travels in one request.
+pub const PIECE: u64 = 16_777_216

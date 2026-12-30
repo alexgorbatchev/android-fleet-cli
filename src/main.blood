@@ -1,0 +1,84 @@
+namespace fleet
+
+pub fn main() -> u8
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots } {
+    let mode = cli_command_kit.mode_from_env()
+    let help = cli_command_kit.HelpOptions { width: cli_command_kit.terminal_width() }
+    let say = Say { agent: mode is .Agent }
+    let response = try {
+        let app = cli_command_kit.setup(cli.describe<Command>(""), cli_command_kit.Options {
+            skill: .Some(cli_command_kit.SkillSource { repository: "alexgorbatchev/android-fleet-cli", branch: "main" }),
+        })?
+        match move cli_command_kit.parse_env(app, mode, help) {
+            .Print { response } => response,
+            .InstallSkill { source, cli_name, target } => cli_command_kit.install_response(source, cli_name, target, mode),
+            .Domain { matches } => {
+                try {
+                    let command = cli.Command.decode<Command>(matches, cli.ROOT_CMD)?
+                    // The owner chooses the server, so one at home or without a certificate is fine.
+                    let config = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+                    return provide { std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(config) } { say.act(command) }
+                } catch {
+                    usage => cli_command_kit.usage_response(app, usage, mode, help),
+                }
+            },
+        }
+    } catch {
+        cli_command_kit.SetupError { message } => cli_command_kit.failure(mode, message),
+    }
+    cli_command_kit.write(response) catch { _ => 1 }
+}
+
+/// Does what was asked, and turns trouble into a message and an exit status.
+fn Say.act(say: Say, c: Command) -> u8
+    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
+    try {
+        match c {
+            .Server(.Run(o)) => run_server(o)?,
+            .Host(.Run) => offer(say)?,
+            _ => provide { http.Call.FromClient } { say.act_as_client(c)? },
+        }
+    } catch {
+        Refused { code, message, .. } => say.failed(if say.agent { "$message ($code)" } else { message }, NO_PHONE),
+        Unreachable { message } => say.failed(message, NO_PHONE),
+        Stop { code, message } => say.failed(message, code),
+        std.sys.IoError { path, kind, .. } => say.failed("$path: ${kind.message()}", MISUSED),
+    }
+}
+
+fn Say.failed(say: Say, message: str, code: u8) -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    say.note(if say.agent { "ERR: $message" } else { "[ERROR] $message" })
+    code
+}
+
+fn Say.act_as_client(say: Say, c: Command) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    match c {
+        .Run(o) => do_run(say, find_server()?, o)?,
+        .Phone(p) => do_phone(p, say, find_server()?)?,
+        .Loan(l) => do_loan(l, say, find_server()?)?,
+        .Host(.Setup(o)) => set_up(say, o)?,
+        .Host(_) => check_host(say)?,
+        .Login(o) => log_in(say, o)?,
+        .Logout => log_out(say)?,
+        _ => who_am_i(say, find_server()?)?,
+    }
+}
+
+fn who_am_i(say: Say, s: Server) -> u8 needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, std.sys.IoError } {
+    let me = s.get<Me>("/api/cli/me")?
+    let limits = if me.outside { ", for phones kept off the home network" } else { "" }
+    say.line("${me.name} on ${s.url}$limits (server ${me.version})")?
+    0
+}
+
+fn run_server(o: RunServer) -> u8
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Signals, std.tasks.Tasks } fails { Stop } {
+    let place = Place { dir: o.data_dir.clone(), url: clean_url(o.public_url)? }
+    serve(Serving { place, address: o.address.clone(), api_port: o.api_port, page_port: o.page_port }) catch {
+        std.sys.IoError { path, kind, .. } => fail Stop { code: FAILED, message: "$path: ${kind.message()}" },
+        std.Malformed { .. } | std.json.Bad { .. } => fail Stop { code: FAILED, message: "The saved state in ${o.data_dir} is damaged." },
+        _ => fail Stop { code: FAILED, message: "The server's routes clash." },
+    }
+    0
+}

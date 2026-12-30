@@ -1,0 +1,305 @@
+/// The commands and their options.
+namespace fleet
+
+@derive(cli.Command)
+@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.1.0")
+enum Command {
+    /// Install an app on a borrowed phone, try it or run its tests, and hand the phone back clean.
+    Run(RunOptions),
+    /// See and manage the phones in the fleet.
+    Phone(PhoneCommand),
+    /// Borrow a phone for several steps.
+    Loan(LoanCommand),
+    /// Offer the phones plugged into this machine.
+    Host(HostCommand),
+    /// Run the server that lends phones out.
+    Server(ServerCommand),
+    /// Sign this machine in to a server.
+    Login(LoginOptions),
+    /// Sign this machine out.
+    Logout,
+    /// Show which server this machine uses and as whom.
+    Whoami,
+}
+
+@derive(cli.Command)
+struct RunOptions {
+    @cli.Command(positional: true, value_name: "APK", help: "App to install")
+    apk: str,
+    @cli.Command(value_name: "APK", help: "Test app to install as well; runs its instrumentation tests")
+    test_apk: Option<str>,
+    @cli.Command(value_name: "CLASS", help: "Test runner, when the test app declares several")
+    runner: Option<str>,
+    @cli.Command(value_name: "NAME=VALUE", help: "Argument for the test runner, such as class=com.example.LoginTest; repeatable")
+    option: Vec<str>,
+    @cli.Command(long: "for", default: "10s", value_name: "TIME", help: "How long the app has to stay open when no tests or command are given")
+    watch: str,
+    @cli.Command(long: "phones", default: "1", value_name: "COUNT", help: "How many phones to run on, or all for every phone that fits")
+    count: str,
+    @cli.Command(value_name: "DIR", help: "Where to put screenshots, logs and test output")
+    out: Option<str>,
+    @cli.Command(default: "20m", value_name: "TIME", help: "Longest time the tests or command may take")
+    timeout: str,
+    @cli.Command(long: "limit", value_name: "TIME", help: "Ask the owner to lend the phone for longer than 30 minutes")
+    limit: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "Why it is needed for longer; required with --limit")
+    why: Option<str>,
+    @cli.Command(value_name: "NAME", help: "Only the phone with this name or serial number")
+    phone: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "Only a phone whose model contains this, such as 'Pixel 7'")
+    model: Option<str>,
+    @cli.Command(value_name: "VERSION", help: "Only a phone with this Android version")
+    android: Option<str>,
+    @cli.Command(value_name: "API", help: "Only a phone with at least this API level")
+    min_sdk: Option<u64>,
+    @cli.Command(value_name: "ABI", help: "Only a phone that runs this processor type, such as arm64-v8a; repeatable")
+    abi: Vec<str>,
+    @cli.Command(value_name: "TEXT", help: "Only a phone whose graphics chip contains this, such as Mali")
+    gpu: Option<str>,
+    @cli.Command(value_name: "FEATURE", help: "Only a phone with this feature, such as nfc or vulkan; repeatable")
+    feature: Vec<str>,
+    @cli.Command(long: "as", value_name: "NAME", help: "Name shown in the list of loans")
+    owner: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "What the phone is for, shown in the list of loans")
+    task: Option<str>,
+    @cli.Command(positional: true, trailing_var_arg: true, value_name: "COMMAND", help: "Command to run on the phone instead of opening the app")
+    command: Vec<str>,
+}
+
+@derive(cli.Command)
+enum PhoneCommand {
+    /// List the phones and what they are doing.
+    List(ListPhones),
+    /// Show everything known about a phone.
+    Inspect(PhoneName),
+    /// Add a plugged-in phone to the fleet.
+    Add(AddPhone),
+    /// Give a phone another name.
+    Rename(RenamePhone),
+    /// Stop lending a phone out; its current loan may finish.
+    Pause(PhoneName),
+    /// Lend a phone out again and clear its recorded trouble.
+    Resume(PhoneName),
+    /// Take a phone out of the fleet.
+    Rm(PhoneName),
+    /// Save a picture of a phone's screen without borrowing it.
+    Screenshot(PhoneShot),
+}
+
+@derive(Copy, cli.Command)
+struct ListPhones {
+    @cli.Command(help: "Also list which features each phone has")
+    features: bool,
+}
+
+@derive(cli.Command)
+struct PhoneName {
+    @cli.Command(positional: true, value_name: "PHONE", help: "Name or serial number")
+    phone: str,
+}
+
+@derive(cli.Command)
+struct AddPhone {
+    @cli.Command(positional: true, value_name: "SERIAL", help: "Serial number, as `phone list` shows it")
+    serial: str,
+    @cli.Command(positional: true, value_name: "NAME", help: "Short name, such as pixel-7a")
+    name: str,
+}
+
+@derive(cli.Command)
+struct RenamePhone {
+    @cli.Command(positional: true, value_name: "PHONE", help: "Name or serial number")
+    phone: str,
+    @cli.Command(positional: true, value_name: "NAME", help: "New name")
+    name: str,
+}
+
+@derive(cli.Command)
+struct PhoneShot {
+    @cli.Command(positional: true, value_name: "PHONE", help: "Name or serial number")
+    phone: str,
+    @cli.Command(positional: true, value_name: "FILE", help: "PNG file to write")
+    file: str,
+}
+
+@derive(cli.Command)
+enum LoanCommand {
+    /// Borrow a phone, waiting in line for one that fits.
+    Create(CreateLoan),
+    /// List loans, newest first.
+    List,
+    /// Show a loan, the time it has left and everything it ran.
+    Inspect(LoanId),
+    /// Hand the phone back; it is cleaned before anyone else gets it.
+    Rm(LoanId),
+    /// Ask the owner to let a loan run longer.
+    Extend(ExtendLoan),
+    /// Install one or more apps.
+    Install(InstallApps),
+    /// Open an installed app.
+    Launch(LaunchApp),
+    /// Run the instrumentation tests of an installed test app.
+    Test(TestApp),
+    /// Run a command on the phone.
+    Shell(ShellCommand),
+    /// Save a picture of the screen.
+    Screenshot(LoanShot),
+    /// Print the phone's log since the loan began.
+    Logs(LoanId),
+    /// Copy a file to the phone.
+    Push(CopyFile),
+    /// Copy a file from the phone.
+    Pull(CopyFile),
+}
+
+@derive(cli.Command)
+struct CreateLoan {
+    @cli.Command(value_name: "NAME", help: "Only the phone with this name or serial number")
+    phone: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "Only a phone whose model contains this, such as 'Pixel 7'")
+    model: Option<str>,
+    @cli.Command(value_name: "VERSION", help: "Only a phone with this Android version")
+    android: Option<str>,
+    @cli.Command(value_name: "API", help: "Only a phone with at least this API level")
+    min_sdk: Option<u64>,
+    @cli.Command(value_name: "ABI", help: "Only a phone that runs this processor type, such as arm64-v8a; repeatable")
+    abi: Vec<str>,
+    @cli.Command(value_name: "TEXT", help: "Only a phone whose graphics chip contains this, such as Mali")
+    gpu: Option<str>,
+    @cli.Command(value_name: "FEATURE", help: "Only a phone with this feature, such as nfc or vulkan; repeatable")
+    feature: Vec<str>,
+    @cli.Command(value_name: "TIME", help: "Ask the owner to lend the phone for longer than 30 minutes")
+    limit: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "Why it is needed for longer; required with --limit")
+    why: Option<str>,
+    @cli.Command(long: "as", value_name: "NAME", help: "Name shown in the list of loans")
+    owner: Option<str>,
+    @cli.Command(value_name: "TEXT", help: "What the phone is for, shown in the list of loans")
+    task: Option<str>,
+    @cli.Command(help: "Return at once with the loan's ID instead of waiting for a phone")
+    no_wait: bool,
+}
+
+@derive(cli.Command)
+struct LoanId {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+}
+
+@derive(cli.Command)
+struct ExtendLoan {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "TIME", help: "Total length wanted, such as 2h")
+    limit: str,
+    @cli.Command(value_name: "TEXT", help: "Why it is needed for longer")
+    why: str,
+}
+
+@derive(cli.Command)
+struct InstallApps {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "APK", help: "APK files to install")
+    apks: Vec<str>,
+}
+
+@derive(cli.Command)
+struct LaunchApp {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "APP", help: "Package, or package/activity")
+    app: str,
+}
+
+@derive(cli.Command)
+struct TestApp {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "PACKAGE", help: "Package of the test app")
+    package: str,
+    @cli.Command(value_name: "CLASS", help: "Test runner, when the test app declares several")
+    runner: Option<str>,
+    @cli.Command(value_name: "NAME=VALUE", help: "Argument for the test runner; repeatable")
+    option: Vec<str>,
+    @cli.Command(default: "20m", value_name: "TIME", help: "Longest time the tests may take")
+    timeout: str,
+}
+
+@derive(cli.Command)
+struct ShellCommand {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(default: "20m", value_name: "TIME", help: "Longest time the command may take")
+    timeout: str,
+    @cli.Command(positional: true, trailing_var_arg: true, value_name: "COMMAND", help: "Command to run")
+    command: Vec<str>,
+}
+
+@derive(cli.Command)
+struct LoanShot {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "FILE", help: "PNG file to write")
+    file: str,
+}
+
+@derive(cli.Command)
+struct CopyFile {
+    @cli.Command(positional: true, value_name: "LOAN", help: "ID of the loan")
+    loan: str,
+    @cli.Command(positional: true, value_name: "FROM", help: "File to copy")
+    from: str,
+    @cli.Command(positional: true, value_name: "TO", help: "Where to put it")
+    to: str,
+}
+
+@derive(cli.Command)
+enum HostCommand {
+    /// Prepare this machine: USB access, a sign-in and a background service. Safe to repeat.
+    Setup(SetupHost),
+    /// Check that this machine can offer its phones.
+    Check,
+    /// Offer phones until stopped; the background service runs this.
+    Run,
+}
+
+@derive(cli.Command)
+struct SetupHost {
+    @cli.Command(value_name: "ADDRESS", help: "Server to offer phones to; defaults to the one this machine is signed in to")
+    server: Option<str>,
+    @cli.Command(value_name: "NAME", help: "Name shown for this machine; defaults to its host name")
+    name: Option<str>,
+    @cli.Command(help: "Show what would change without changing anything")
+    dry_run: bool,
+}
+
+@derive(cli.Command)
+enum ServerCommand {
+    /// Serve until stopped.
+    Run(RunServer),
+}
+
+@derive(cli.Command)
+struct RunServer {
+    @cli.Command(env: "ANDROID_FLEET_DATA_DIR", value_name: "DIR", help: "Where to keep loans, sign-ins and results")
+    data_dir: str,
+    @cli.Command(env: "ANDROID_FLEET_PUBLIC_URL", value_name: "ADDRESS", help: "Where people open the page, such as https://fleet.example.com")
+    public_url: str,
+    @cli.Command(env: "ANDROID_FLEET_ADDRESS", default: "127.0.0.1", value_name: "IP", help: "Address to listen on: 127.0.0.1 or 0.0.0.0")
+    address: str,
+    @cli.Command(env: "ANDROID_FLEET_API_PORT", default: "7801", value_name: "PORT", help: "Port for machines and the command line")
+    api_port: u16,
+    @cli.Command(env: "ANDROID_FLEET_PAGE_PORT", default: "7800", value_name: "PORT", help: "Port for the page; reach it only through a sign-in proxy")
+    page_port: u16,
+}
+
+@derive(cli.Command)
+struct LoginOptions {
+    @cli.Command(positional: true, value_name: "ADDRESS", help: "Server address, such as https://fleet.example.com; defaults to the last one used")
+    server: Option<str>,
+    @cli.Command(value_name: "NAME", help: "Name shown for this sign-in; defaults to this machine's host name")
+    name: Option<str>,
+    @cli.Command(help: "Print the approval link without opening a browser")
+    no_browser: bool,
+}

@@ -1,0 +1,23 @@
+Package {
+    name: "android-fleet"
+    version: "0.1.0"
+    src: "src"
+    entry: "fleet.main"
+    toolchain: "0.0.26"
+    deps: [
+        Dep {
+            name: "cli_command_kit"
+            source: .Git {
+                url: "https://github.com/alexgorbatchev/cli-command-kit-blood.git"
+                rev: "cce48f22d8600c517abe5c30ec38f38b42b7ec83"
+            }
+            caps: [.Env, .Fs, .Process, .Stdio]
+        }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

@@ -1,0 +1,148 @@
+/// What travels between the server, the machines with phones and the command line, as JSON.
+namespace fleet
+
+/// Something a machine should find out about a phone outside any loan.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Chore {
+    @std.Json(rename: "facts")
+    Facts,
+    /// Its battery, and whether it can reach the home network.
+    @std.Json(rename: "health")
+    Health,
+    @std.Json(rename: "shot")
+    Shot,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Errand {
+    pub serial: str
+    pub chore: Chore
+}
+
+/// Sent by a machine about once a second.
+@derive(Eq, Show, std.Json)
+pub struct Sync {
+    pub version: str
+    /// Why it could not look at the USB bus; empty when it could.
+    pub error: str = ""
+    pub attached: Vec<Attached> = []
+    /// Jobs it has not yet reported the end of.
+    pub running: Vec<JobRef> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Orders {
+    pub jobs: Vec<Taken> = []
+    pub stop: Vec<JobRef> = []
+    pub errands: Vec<Errand> = []
+    /// One of the machine's phones is on loan, so more work may come any moment.
+    pub busy: bool = false
+}
+
+/// What an errand found out.
+@derive(Eq, Show, std.Json)
+pub struct Found {
+    pub facts: Option<Facts> = .None
+    pub battery: Option<Battery> = .None
+    pub isolated: Option<bool> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SignInAsk {
+    pub name: str
+    pub host: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SignInStarted {
+    /// The secret this machine asks with until it is let in.
+    pub device: str
+    pub code: str
+    /// Where the owner approves it.
+    pub url: str
+    pub expires_ms: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SignInCheck {
+    pub device: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SignInAnswer {
+    pub approved: bool
+    /// The secret to keep; empty until approved.
+    pub token: str = ""
+    pub name: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Me {
+    pub name: str
+    pub host: bool
+    pub outside: bool
+    pub version: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LoanAsk {
+    pub owner: str
+    pub task: str = ""
+    pub want: Want = Want {}
+    pub ttl_ms: u64
+    /// More than the usual limit, which the owner has to approve; 0 asks for the usual limit.
+    pub ask_ms: u64 = 0
+    pub why: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MoreTime {
+    pub ms: u64
+    pub why: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct JobAsk {
+    pub title: str
+    pub work: Work
+    pub timeout_ms: u64
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct JobAdded {
+    pub n: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PhoneAsk {
+    pub serial: str
+    pub name: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PhoneChange {
+    pub name: Option<str> = .None
+    pub paused: Option<bool> = .None
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Decision {
+    pub approve: bool
+    /// Only for sign-ins: the machine runs somewhere the owner does not control.
+    pub outside: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct KeyAsk {
+    pub name: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct KeyMade {
+    pub token: str
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Done {
+    pub ok: bool = true
+}

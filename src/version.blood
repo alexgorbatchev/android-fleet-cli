@@ -1,0 +1,4 @@
+namespace fleet
+
+/// The released version. `just check` keeps it equal to the one in `package.blood`.
+pub const VERSION: str = "0.1.0"

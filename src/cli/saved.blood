@@ -1,0 +1,84 @@
+/// Where this machine keeps its sign-ins. Borrowing and offering phones use separate ones: the
+/// first may be copied between machines, the second says which machine it is.
+namespace fleet
+
+/// A sign-in as it is on disk.
+@derive(Eq, std.Json)
+pub struct Saved {
+    pub url: str
+    pub token: str
+    pub name: str
+}
+
+const LOGIN_FILE: str = "credentials.json"
+const HOST_FILE: str = "host.json"
+
+fn config_dir() -> str needs { std.sys.Env } fails { Stop } {
+    if std.sys.Env.var_non_empty("ANDROID_FLEET_CONFIG_DIR") is .Some(dir) { return dir }
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) { return "$dir/android-fleet" }
+    "${home_dir()?}/.config/android-fleet"
+}
+
+fn home_dir() -> str needs { std.sys.Env } fails { Stop } {
+    std.sys.Env.var_non_empty("HOME") ?? fail Stop { code: MISUSED, message: "HOME is not set." }
+}
+
+fn load_saved(file: str) -> Option<Saved> needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let path = "${config_dir()?}/$file"
+    let there = std.sys.Fs.exists(path) catch { _ => false }
+    if !there { return .None }
+    let text = std.sys.Fs.read_text(path) catch { _ => fail Stop { code: MISUSED, message: "$path could not be read." } }
+    .Some(std.json.decode<Saved>(text) catch { _ => fail Stop { code: MISUSED, message: "$path is damaged. Delete it and sign in again." } })
+}
+
+/// The directory is readable by its owner alone, because the file holds a secret.
+fn save(file: str, saved: Saved) needs { std.sys.Env, std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let dir = config_dir()?
+    if !std.sys.Fs.exists(dir)? {
+        std.sys.Fs.make_dir_all(std.path.parent(dir) catch { _ => "/" })?
+        std.sys.Fs.create_dir_mode(dir, 0o700)?
+    }
+    std.sys.Fs.write_atomic("$dir/$file", std.bytes.of_str(std.json.encode<Saved>(saved)))?
+}
+
+fn forget(file: str) needs { std.sys.Env, std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let path = "${config_dir()?}/$file"
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
+
+fn clean_url(text: str) -> str fails { Stop } {
+    let url = text.trim()
+    while url.ends_with("/") { url = url[..url.len() - 1].clone() }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        fail Stop { code: MISUSED, message: "$url is not a server address. Write it like https://fleet.example.com." }
+    }
+    url.clone()
+}
+
+/// The server to use and the secret to show it. An access key in the environment wins over a
+/// sign-in on disk.
+fn find_server() -> Server needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let saved = load_saved(LOGIN_FILE)?
+    let url = std.sys.Env.var_non_empty("ANDROID_FLEET_URL")
+    let token = std.sys.Env.var_non_empty("ANDROID_FLEET_TOKEN")
+    if saved is .Some(s) {
+        return Server { url: clean_url(url ?? s.url)?, token: token ?? s.token, patience_ms: PATIENCE_MS }
+    }
+    if token is .Some(token) {
+        let url = url ?? fail Stop { code: MISUSED, message: "Set ANDROID_FLEET_URL to the server's address as well." }
+        return Server { url: clean_url(url)?, token, patience_ms: PATIENCE_MS }
+    }
+    fail Stop { code: MISUSED, message: "This machine is not signed in. Run `android-fleet login <server address>`." }
+}
+
+/// Who asks, for the list of loans: this user and machine, and the directory they are in.
+fn owner_label(asked: str) -> str needs { std.sys.Env } {
+    if asked.trim().len() > 0 { return asked.clone() }
+    if std.sys.Env.var_non_empty("ANDROID_FLEET_OWNER") is .Some(o) { return o }
+    let user = std.sys.Env.var_non_empty("USER") ?? "someone"
+    let host = std.sys.Env.hostname() catch { _ => "somewhere" }
+    let dir = std.sys.Env.var_non_empty("PWD") ?? ""
+    let parts = dir.split("/")
+    let label = if parts[parts.len() - 1].len() > 0 { "$user@$host:${parts[parts.len() - 1]}" } else { "$user@$host" }
+    label[..label.floor_char_boundary(std.num.min(label.len(), 60))].clone()
+}

@@ -1,0 +1,6 @@
+[clean]
+	path = bin/
+	path = web/node_modules/
+	path = web/dist/
+	path = web/coverage/
+	path = src/hub/assets.blood

@@ -1,0 +1,105 @@
+/// What the command line prints: aligned tables and sentences for people, compact lines for agents.
+namespace fleet
+
+/// Why a command stopped, and the exit status that tells a script which kind of trouble it was.
+@derive(Eq, Show)
+pub struct Stop {
+    pub code: u8
+    pub message: str
+}
+
+/// The app or a test failed.
+pub const FAILED: u8 = 1
+/// The command could not be understood.
+pub const MISUSED: u8 = 2
+/// No phone could be used, so nothing is known about the app.
+pub const NO_PHONE: u8 = 3
+
+@derive(Copy)
+pub struct Say {
+    pub agent: bool
+}
+
+fn Say.line(_s: Say, text: str) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.bytes.of_str("${cli_command_kit.display_message(text)}\n"))?
+}
+
+/// The result of a command that has nothing else to show.
+fn Say.done(s: Say, text: str) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    s.line(if s.agent { "OK: $text" } else { text })?
+}
+
+/// Progress goes to stderr, so a script reading the output does not trip over it.
+fn Say.note(_s: Say, text: str) needs { std.sys.Env, std.sys.Stdio } {
+    std.sys.Stdio.eprintln(cli_command_kit.display_message(text))
+}
+
+/// Rows under a heading: tab-separated for agents, aligned for people.
+fn Say.table(s: Say, heading: Vec<str>, rows: Vec<Vec<str>>) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    s.line(if s.agent { tabbed(heading, rows) } else { aligned(heading, rows) })?
+}
+
+fn tabbed(heading: Vec<str>, rows: Vec<Vec<str>>) -> str {
+    let lines: Vec<str> = [std.text.join(heading, "\t")]
+    for row in rows { lines.push(std.text.join(row, "\t")) }
+    std.text.join(lines, "\n")
+}
+
+fn aligned(heading: Vec<str>, rows: Vec<Vec<str>>) -> str {
+    let widths: Vec<u64> = []
+    for i in 0..heading.len() {
+        let widest = char_count(heading[i])
+        for row in rows { widest = std.num.max(widest, char_count(row[i])) }
+        widths.push(widest)
+    }
+    let lines: Vec<str> = [aligned_row(heading, widths)]
+    for row in rows { lines.push(aligned_row(row, widths)) }
+    std.text.join(lines, "\n")
+}
+
+fn aligned_row(cells: Vec<str>, widths: Vec<u64>) -> str {
+    let out: str = ""
+    for i in 0..cells.len() {
+        out.push(cells[i])
+        if i + 1 < cells.len() {
+            for _ in 0..widths[i] - char_count(cells[i]) + 2 { out.push(" ") }
+        }
+    }
+    out
+}
+
+fn char_count(text: str) -> u64 {
+    let n: u64 = 0
+    for c in text.chars() { n += 1 }
+    n
+}
+
+/// How long ago, such as `5 min ago`.
+fn ago(then: u64, now: u64) -> str {
+    if then == 0 { return "never" }
+    if now < then + 5_000 { return "just now" }
+    "${span(now - then)} ago"
+}
+
+/// A length of time in its largest unit, such as `45 s`, `12 min` or `3 h`.
+fn span(ms: u64) -> str {
+    let s = ms / 1000
+    if s < 60 { "$s s" } else if s < 3_600 { "${s / 60} min" } else if s < 172_800 { "${s / 3_600} h" } else { "${s / 86_400} days" }
+}
+
+/// Reads a length of time such as `10s`, `5m` or `2h`. A bare number is seconds.
+fn parse_span(text: str) -> u64 fails { Stop } {
+    let text = text.trim()
+    let (digits, unit): (str, u64) = if text.ends_with("ms") {
+        (text[..text.len() - 2].clone(), 1)
+    } else if text.ends_with("s") {
+        (text[..text.len() - 1].clone(), 1_000)
+    } else if text.ends_with("m") {
+        (text[..text.len() - 1].clone(), 60_000)
+    } else if text.ends_with("h") {
+        (text[..text.len() - 1].clone(), 3_600_000)
+    } else { (text.clone(), 1_000) }
+    let n = std.num.parse_u64(digits) catch { _ => fail Stop { code: MISUSED, message: "$text is not a length of time. Write it like 30s, 5m or 2h." } }
+    if n > 604_800_000 { fail Stop { code: MISUSED, message: "$text is too long." } }
+    n * unit
+}

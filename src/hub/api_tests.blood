@@ -1,0 +1,166 @@
+namespace fleet
+
+fn page(method: http.Method, target: str, body: str = "") -> http.Response needs { http.App } {
+    http.call(method, target, "x-forwarded-user: owner\r\nx-android-fleet: 1\r\n", body)
+}
+
+fn body_of(r: http.Response) -> str { match r.body { .Text(text) => text.clone(), _ => "" } }
+
+test "a machine signs in, is let in from the page, and signs out" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
+        defer std.sync.Shared.release_mutex(move hub)
+        let b = Broker { hub, place: place_in(home) }
+        let nobody = Server { url: "http://hub.test", token: "" }
+        let api = hub.share()
+        let started = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+            assert refusal(nobody, .Get, "/api/cli/me", "") == "signed_out"
+            assert refusal(nobody, .Get, "/api/cli/nothing", "") != ""
+            assert refusal(nobody, .Post, "/api/cli/sign-in", "{\"name\":\"\"}") == "bad_name"
+            assert refusal(nobody, .Post, "/api/cli/sign-in", "nonsense") != ""
+            nobody.post<SignInStarted, SignInAsk>("/api/cli/sign-in", SignInAsk { name: "desk", host: true })?
+        }
+        assert started.url == "http://hub.test/?code=${started.code}"
+        let api = hub.share()
+        let answer = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+            nobody.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() })?
+        }
+        assert !answer.approved && answer.token == ""
+        let pages = hub.share()
+        provide { Page(move pages, b.place.clone()) } {
+            assert body_of(page(.Get, "/api/fleet")).contains(started.code)
+            assert page(.Post, "/api/sign-ins/${started.code}", "{\"approve\":true}").status == 200
+            assert page(.Post, "/api/sign-ins/${started.code}", "{\"approve\":true}").status == 404
+        }
+        let api = hub.share()
+        let me = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+            let let_in = nobody.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() })?
+            assert let_in.approved && let_in.name == "desk"
+            assert refusal(nobody, .Post, "/api/cli/sign-in/check", "{\"device\":\"${started.device}\"}") == "sign_in_expired"
+            let me = Server { url: nobody.url, token: let_in.token }
+            assert me.get<Me>("/api/cli/me")? == Me { name: "desk", host: true, outside: false, version: VERSION }
+            me
+        }
+        assert !std.sys.Fs.read_text("$home/state.json")?.contains(me.token)
+        let api = hub.share()
+        provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+            me.delete("/api/cli/me")?
+            assert refusal(me, .Get, "/api/cli/me", "") == "signed_out"
+        }
+    }
+}
+
+test "the page needs the proxy's sign-in, and changes need the page" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
+        defer std.sync.Shared.release_mutex(move hub)
+        let b = Broker { hub, place: place_in(home) }
+        let pages = hub.share()
+        provide { Page(move pages, b.place.clone()) } {
+            assert http.call(.Get, "/health").status == 200
+            assert http.call(.Get, "/").status == 401
+            assert http.call(.Get, "/api/fleet", "x-forwarded-user: \r\n").status == 401
+            assert http.call(.Post, "/api/keys", "x-forwarded-user: owner\r\n", "{\"name\":\"ci\"}").status == 403
+            let home_page = page(.Get, "/")
+            assert home_page.status == 200 && home_page.header("content-encoding") == .Some("gzip")
+            assert page(.Get, "/assets/none.js").status == 404
+            assert page(.Get, "/robots.txt").status == 200
+            assert page(.Get, "/nowhere").status == 404
+
+            let made = std.json.decode<KeyMade>(body_of(page(.Post, "/api/keys", "{\"name\":\"ci\"}")))?
+            assert page(.Post, "/api/keys", "{\"name\":\"ci\"}").status == 409
+            let view = std.json.decode<PageView>(body_of(page(.Get, "/api/fleet")))?
+            assert view.access.len() == 1 && view.access[0].key && view.access[0].outside
+            let api = hub.share()
+            provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+                let ci = Server { url: "http://hub.test", token: made.token.clone() }
+                assert ci.get<Me>("/api/cli/me")?.outside
+                assert refusal(ci, .Post, "/api/cli/host/sync", "{\"version\":\"1\"}") == "not_a_host"
+                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000}") == "no_phones"
+                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":1}") == "bad_ttl"
+            }
+            assert page(.Delete, "/api/access/${view.access[0].id}").status == 200
+            assert page(.Delete, "/api/access/${view.access[0].id}").status == 404
+        }
+    }
+}
+
+test "the owner manages phones and answers requests for more time" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
+        defer std.sync.Shared.release_mutex(move hub)
+        let b = Broker { hub, place: place_in(home) }
+        let pages = hub.share()
+        provide { Page(move pages, b.place.clone()) } {
+            assert page(.Post, "/api/phones", "{\"serial\":\"S1\",\"name\":\"one\"}").status == 200
+            assert page(.Post, "/api/phones", "{\"serial\":\"S2\",\"name\":\"one\"}").status == 409
+            assert page(.Patch, "/api/phones/S1", "{\"name\":\"first\",\"paused\":true}").status == 200
+            assert page(.Patch, "/api/phones/none", "{\"paused\":true}").status == 404
+            let view = std.json.decode<PageView>(body_of(page(.Get, "/api/fleet")))?
+            assert view.phones[0].name == "first" && view.phones[0].paused && view.phones[0].tone is .Off
+            assert page(.Post, "/api/phones/first/screen").status == 200
+            assert page(.Get, "/api/phones/first/screen").status == 404
+            std.sys.write_text(b.screen_path("S1"), "PNG")?
+            assert page(.Get, "/api/phones/first/screen").header("content-type") == .Some("image/png") || page(.Get, "/api/phones/first/screen").content_type == "image/png"
+
+            let ask: Option<Ask> = .Some(Ask { ms: 7_200_000, why: "a soak test" })
+            let now = now_ms()
+            let asked = b.change({ mut h => try h.state.fleet.request("a1", "me", "", Want {}, 600_000, ask.clone(), now) })
+            assert asked is .Ok(_)
+            assert page(.Post, "/api/loans/a1/answer", "{\"approve\":true}").status == 200
+            assert b.with({ mut h => h.state.fleet.loans[0].limit_ms }) == 7_200_000
+            assert page(.Delete, "/api/loans/a1").status == 200
+            let steps = page(.Get, "/api/loans/a1")
+            assert body_of(steps) == "{\"steps\":[]}"
+            let tag = steps.header("etag") ?? "none"
+            assert http.call(.Get, "/api/loans/a1", "x-forwarded-user: owner\r\nif-none-match: W/$tag\r\n").status == 304
+            assert page(.Get, "/api/loans/none").status == 404
+            assert page(.Get, "/api/loans/a1/jobs/0/out").status == 200
+            assert page(.Get, "/api/loans/a1/jobs/0/secrets").status == 404
+            std.sys.Fs.make_dir_all(b.loan_dir("a1"))?
+            std.sys.write_text(b.output_path("a1", 0, "out"), "first last")?
+            let end = page(.Get, "/api/loans/a1/jobs/0/out?tail=4")
+            assert end.header("x-start") == .Some("6")
+            assert end.body is .Bytes(bytes) && bytes == std.bytes.of_str("last")
+            assert page(.Delete, "/api/phones/first").status == 200
+        }
+    }
+}
+
+test "files arrive in pieces that may be sent twice" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let path = "${tmp.path()}/f"
+        append_at(path, 0, std.bytes.of_str("hello "))?
+        append_at(path, 6, std.bytes.of_str("world"))?
+        append_at(path, 6, std.bytes.of_str("world"))?
+        append_at(path, 6, std.bytes.of_str("world!"))?
+        assert std.sys.Fs.read_text(path)? == "hello world!"
+        append_at(path, 90, std.bytes.of_str("x")) catch { Refused { .. } => (), std.sys.IoError { .. } => assert false }
+        assert std.text.from_utf8(read_at(path, 6)?)? == "world!" && read_at(path, 99)?.is_empty() && read_at("$path.none", 0)?.is_empty()
+    }
+}
+
+test "a job is described by how it went" {
+    let job = Job { n: 1, title: "Run tests", work: .Test { package: "p", runner: "", options: [] }, timeout_ms: 1, created_at: 1 }
+    assert job.step_view().status == "Waiting its turn" && !job.step_view().has_output
+    let failed = Job { state: .Done, started_at: 2, exit_code: .Some(0), tests: .Some(TestTally { passed: 2, failed: 1, finished: true, failures: ["A#b: no"] }), ..job.clone() }
+    assert failed.step_view().status == "2 passed, 1 failed" && failed.step_view().tone is .Warn
+    assert failed.step_view().failures == ["A#b: no"] && failed.step_view().has_output
+    let picture = Job { state: .Done, started_at: 2, exit_code: .Some(0), work: .Screenshot, ..job.clone() }
+    assert picture.step_view().has_picture && picture.step_view().status == "Done"
+    let broken = Job { state: .Done, started_at: 2, exit_code: .Some(3), work: .Shell { script: "x" }, ..job.clone() }
+    assert broken.step_view().status == "Failed with status 3"
+    let lost = Job { state: .Done, started_at: 2, error: "unplugged", work: .Shell { script: "x" }, ..job.clone() }
+    assert lost.step_view().status == "Could not finish"
+}

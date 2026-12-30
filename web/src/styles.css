@@ -1,0 +1,4 @@
+@import "tailwindcss" source(".");
+@import "@alexgorbatchev/shadcn/theme.css";
+@import "@alexgorbatchev/shadcn/sources/core.css";
+@import "@alexgorbatchev/shadcn/sources/image-viewer.css";

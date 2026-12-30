@@ -1,0 +1,146 @@
+/// The owner's page. It has its own port, which must only be reachable through a proxy that signs
+/// people in and says who they are in `X-Forwarded-User`.
+namespace fleet
+
+const PAGE_ROUTES: [str; 19] = [
+    "GET /health",
+    "GET /",
+    "GET /assets/{name}",
+    "GET /api/fleet",
+    "POST /api/phones",
+    "PATCH /api/phones/{serial}",
+    "DELETE /api/phones/{serial}",
+    "POST /api/phones/{serial}/screen",
+    "GET /api/phones/{serial}/screen",
+    "GET /api/loans/{id}",
+    "DELETE /api/loans/{id}",
+    "POST /api/loans/{id}/answer",
+    "GET /api/loans/{id}/jobs/{n}/{stream}",
+    "POST /api/sign-ins/{code}",
+    "POST /api/keys",
+    "DELETE /api/access/{id}",
+    "GET /favicon.svg",
+    "GET /favicon.ico",
+    "GET /robots.txt",
+]
+
+/// A file of the web app, built into the program.
+pub struct Asset {
+    pub name: str
+    pub kind: str
+    /// Gzip data in base64.
+    pub data: str
+}
+
+/// A page may only load what this server sends, and no other site may frame it or post to it.
+const PAGE_POLICY: str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+pub layer Page(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, place: Place): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn routes(mut r: http.RouterBuilder) fails { http.RouteConflict } { add_routes(mut r, PAGE_ROUTES)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer.into_json_error() }
+        Broker { hub, place: place.clone() }.answer_page(req) catch {
+            Refused { status, code, message } => http.Response.error_json(status, code, message),
+            http.Answered { answer } => answer.into_json_error(),
+            std.sys.IoError { .. } => http.Response.error_json(500, "disk", "The server could not use its storage."),
+            std.os.Errno { .. } => http.Response.error_json(500, "random", "The server could not make a secret."),
+        }
+    }
+}
+
+fn Broker.answer_page(b: Broker, req: http.Request) -> http.Response
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError, std.os.Errno } {
+    let now = now_ms()
+    let route = PAGE_ROUTES[req.route_id().to_u64()]
+    if route == "GET /health" { return ok(Done {}) }
+    if (req.header("x-forwarded-user") ?? "").trim().len() == 0 {
+        fail refused(401, "signed_out", "This page must be opened through the sign-in proxy.")
+    }
+    // Another site can make a browser send a form here, but not this header.
+    if !(req.method() is .Get) && req.header("x-android-fleet") is .None {
+        fail refused(403, "not_from_page", "Changes are only accepted from the fleet's own page.")
+    }
+    let key = text_param(req, 0)
+    match route {
+        "GET /" => { return asset("index.html")? },
+        "GET /assets/{name}" => { return asset(key)? },
+        "GET /favicon.svg" => { return asset("favicon.svg")? },
+        "GET /favicon.ico" => { return asset("favicon.ico")? },
+        "GET /robots.txt" => { return http.Response.text(200, "User-agent: *\nDisallow: /\n") },
+        "GET /api/fleet" => { return unless_known(req, b.page_view(now)) },
+        "GET /api/loans/{id}" => {
+            let steps = b.with({ mut h => h.state.fleet.steps_view(key) })
+            return if steps is .Some(found) { unless_known(req, found) } else { fail refused(404, "no_loan", "There is no loan $key.") }
+        },
+        "GET /api/phones/{serial}/screen" => { return picture(b.screen_path(b.serial_of(key)?))? },
+        "GET /api/loans/{id}/jobs/{n}/{stream}" => {
+            let stream = known_stream(text_param(req, 2))?
+            let path = b.output_path(key, whole_number(text_param(req, 1))?, stream)
+            if stream == "png" { return picture(path)? }
+            let tail = query_number(req, "tail")?
+            let from = if tail > 0 { tail_start(path, tail)? } else { query_number(req, "from")? }
+            return piece(path, from)?.with_header("content-security-policy", "sandbox").with_header("x-start", "$from")
+        },
+        "DELETE /api/loans/{id}" => b.change({ mut h => try h.state.fleet.end_loan(key, "ended by the owner", now) })?,
+        "POST /api/loans/{id}/answer" => {
+            let answer = req.json<Decision>()?
+            b.change({ mut h => try h.state.fleet.answer_ask(key, answer.approve) })?
+        },
+        "POST /api/sign-ins/{code}" => {
+            let answer = req.json<Decision>()?
+            let id = new_id()?
+            if answer.approve {
+                b.change({ mut h => try h.state.keys.approve(key, id, answer.outside, now) })?
+            } else {
+                b.change({ mut h => try h.state.keys.refuse(key, now) })?
+            }
+        },
+        "POST /api/keys" => {
+            let ask = req.json<KeyAsk>()?
+            let token = new_secret()?
+            let id = new_id()?
+            let hash = hash_of(token)
+            b.change({ mut h => try h.state.keys.make_key(id, ask.name, hash, now) })?
+            return ok(KeyMade { token })
+        },
+        "DELETE /api/access/{id}" => b.change({ mut h => try h.state.keys.remove(key) })?,
+        _ => b.manage_phone(req, now)?,
+    }
+    ok(b.page_view(now))
+}
+
+/// Answers with `value`, or says that the browser already has it.
+fn unless_known<T: std.Json>(req: http.Request, value: T) -> http.Response {
+    let text = std.json.encode<T>(value)
+    let tag = "\"${hash_of(text)[..32]}\""
+    // A proxy that compresses the answer marks the tag with `W/`.
+    let answer = if (req.header("if-none-match") ?? "").ends_with(tag) {
+        http.Response.empty(304)
+    } else {
+        http.Response.text(200, text).with_content_type("application/json")
+    }
+    answer.with_header("etag", tag).with_header("cache-control", "private, no-cache")
+}
+
+fn picture(path: str) -> http.Response needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { fail refused(404, "no_picture", "There is no picture yet.") }
+    http.Response.bytes(200, std.sys.Fs.read(path)?).with_content_type("image/png").with_header("cache-control", "private, max-age=31536000, immutable")
+}
+
+/// A file of the web app. Names under `/assets/` change with their content, so browsers may keep
+/// them; the page itself is always asked for again.
+fn asset(name: str) -> http.Response fails { Refused } {
+    for a in ASSETS {
+        if a.name == name {
+            let bytes = std.enc.base64_decode_vec(std.bytes.of_str(a.data), .Standard) catch { _ => fail refused(500, "bad_asset", "$name is damaged.") }
+            return http.Response.bytes(200, bytes)
+                .with_content_type(a.kind)
+                .with_header("content-encoding", "gzip")
+                .with_header("content-security-policy", PAGE_POLICY)
+                .with_header("x-content-type-options", "nosniff")
+                .with_header("referrer-policy", "no-referrer")
+                .with_header("cache-control", if name.starts_with("app-") { "private, max-age=31536000, immutable" } else { "no-cache" })
+        }
+    }
+    fail refused(404, "not_found", "There is no $name here.")
+}

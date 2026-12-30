@@ -1,0 +1,221 @@
+/// What the server knows about phones, the loans that borrow them, and the jobs a loan runs.
+/// Every type here is plain data: it is saved to disk as JSON and changed only by `Fleet`.
+namespace fleet
+
+/// Whether ADB can use a phone right now.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Link {
+    @std.Json(rename: "offline")
+    Offline,
+    /// Attached, but nobody accepted the debugging prompt on its screen.
+    @std.Json(rename: "unauthorized")
+    Unauthorized,
+    /// Attached, but this machine may not open the USB device.
+    @std.Json(rename: "no_permission")
+    NoPermission,
+    @std.Json(rename: "online")
+    Online,
+}
+
+/// What a phone is, read once each time it comes online.
+@derive(Eq, Show, std.Json)
+pub struct Facts {
+    pub model: str
+    pub android: str
+    pub sdk: u64
+    pub abis: Vec<str>
+    pub gpu: str
+    pub features: Vec<str>
+    pub width: u64
+    pub height: u64
+    pub ram_mb: u64
+    pub build: str
+    pub patch: str
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Battery {
+    pub level: u64
+    /// Tenths of a degree Celsius.
+    pub temp: i64
+    pub charging: bool
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Phone {
+    pub serial: str
+    pub name: str
+    /// The machine it was last plugged into; empty until one reports it.
+    pub machine: str = ""
+    pub link: Link = .Offline
+    pub facts: Option<Facts> = .None
+    pub battery: Option<Battery> = .None
+    /// Checked to have no way to the home network, so borrowers from outside may use it.
+    pub isolated: bool = false
+    /// Taken out of rotation by the owner.
+    pub paused: bool = false
+    /// Why the server took it out of rotation; empty when nothing is wrong.
+    pub trouble: str = ""
+    pub added_at: u64
+    pub seen_at: u64 = 0
+    pub used_at: u64 = 0
+    /// When the stored picture of its screen was taken; 0 when there is none.
+    pub shot_at: u64 = 0
+}
+
+/// What a borrower asks for. Empty text, zero and an empty list ask for nothing.
+@derive(Eq, Show, std.Json)
+pub struct Want {
+    pub phone: str = ""
+    pub model: str = ""
+    pub android: str = ""
+    pub min_sdk: u64 = 0
+    pub abis: Vec<str> = []
+    pub gpu: str = ""
+    pub features: Vec<str> = []
+    /// Only a phone kept off the home network. The server sets this for borrowers from outside.
+    pub isolated: bool = false
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum LoanState {
+    @std.Json(rename: "waiting")
+    Waiting,
+    @std.Json(rename: "preparing")
+    Preparing,
+    @std.Json(rename: "active")
+    Active,
+    @std.Json(rename: "cleaning")
+    Cleaning,
+    @std.Json(rename: "ended")
+    Ended,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum JobState {
+    @std.Json(rename: "queued")
+    Queued,
+    @std.Json(rename: "running")
+    Running,
+    @std.Json(rename: "done")
+    Done,
+}
+
+/// One thing to do on a borrowed phone.
+@derive(Eq, Show, std.Json)
+pub enum Work {
+    /// Wake the phone and record which apps it already has.
+    Prepare,
+    Install { file: str },
+    Shell { script: str },
+    /// Run the instrumentation suite in the installed test app `package`. An empty `runner` means
+    /// the one the app declares; `options` are `name=value` pairs for it.
+    Test { package: str, runner: str, options: Vec<str> },
+    Screenshot,
+    Push { file: str, path: str },
+    /// Remove everything the loan installed and put the phone to sleep.
+    Cleanup,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Job {
+    pub n: u64
+    pub title: str
+    pub work: Work
+    pub state: JobState = .Queued
+    pub exit_code: Option<i64> = .None
+    /// Why the job could not finish; empty when it ran to an exit code.
+    pub error: str = ""
+    pub timeout_ms: u64
+    /// The machine that ran it.
+    pub machine: str = ""
+    /// What an installed APK turned out to be.
+    pub apk: Option<Apk> = .None
+    pub tests: Option<TestTally> = .None
+    pub created_at: u64
+    pub started_at: u64 = 0
+    pub ended_at: u64 = 0
+    /// Not before this time, so a failed cleanup waits before it is tried again.
+    pub not_before: u64 = 0
+    /// The loan ended, or the borrower asked for this job to stop, while it was running.
+    pub stop: bool = false
+}
+
+/// What an APK says about itself.
+@derive(Eq, Show, std.Json)
+pub struct Apk {
+    pub package: str
+    /// The activity a launcher would open; empty for a test APK.
+    pub activity: str
+    pub min_sdk: u64
+    /// Empty when the app has no native code and so runs on every processor.
+    pub abis: Vec<str>
+}
+
+/// How an instrumentation run went.
+@derive(Eq, Show, std.Json)
+pub struct TestTally {
+    pub passed: u64 = 0
+    pub failed: u64 = 0
+    pub skipped: u64 = 0
+    /// The run reached its end, rather than crashing or being refused.
+    pub finished: bool = false
+    /// Which tests failed, and the first line of why.
+    pub failures: Vec<str> = []
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum AskState {
+    @std.Json(rename: "waiting")
+    Waiting,
+    @std.Json(rename: "approved")
+    Approved,
+    @std.Json(rename: "refused")
+    Refused,
+}
+
+/// A borrower's request to keep a phone longer than `LOAN_LIMIT_MS`.
+@derive(Eq, Show, std.Json)
+pub struct Ask {
+    pub ms: u64
+    pub why: str
+    pub state: AskState = .Waiting
+}
+
+/// A machine that phones plug into.
+@derive(Eq, Show, std.Json)
+pub struct Machine {
+    pub name: str
+    pub version: str = ""
+    pub seen_at: u64 = 0
+    /// Why its last look at the USB bus failed; empty when it worked.
+    pub error: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Loan {
+    pub id: str
+    /// Who asked, in words they chose.
+    pub owner: str
+    /// The access it was asked with. Only that access may use it.
+    pub access: str = ""
+    pub task: str
+    pub want: Want
+    /// How long the borrower may stay silent.
+    pub ttl_ms: u64
+    /// How long it may keep the phone.
+    pub limit_ms: u64
+    pub ask: Option<Ask> = .None
+    pub state: LoanState = .Waiting
+    /// Serial of the phone it holds; empty while waiting.
+    pub phone: str = ""
+    pub created_at: u64
+    pub granted_at: u64 = 0
+    pub renewed_at: u64
+    pub ended_at: u64 = 0
+    pub reason: str = ""
+    /// Apps on the phone before the loan touched it. `None` until that list was read.
+    pub baseline: Option<Vec<str>> = .None
+    pub cleanups: u64 = 0
+    pub jobs: Vec<Job> = []
+}

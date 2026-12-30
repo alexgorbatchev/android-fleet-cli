@@ -1,0 +1,102 @@
+/// Talks to the server. Machines with phones and the command line share it.
+namespace fleet
+
+/// The server and the secret this machine shows it.
+@derive(Eq)
+pub struct Server {
+    /// Such as `https://fleet.example.com`.
+    pub url: str
+    pub token: str
+    /// How long to keep trying a request that can safely be sent twice.
+    pub patience_ms: u64 = 0
+}
+
+/// The server could not be reached, or something in between answered for it. Trying again may help.
+@derive(Eq, Show)
+pub struct Unreachable { pub message: str }
+
+const REPLY_MAX: u64 = 33_554_432
+
+/// Sends a request, again and again for as long as the server has patience for when it is one that
+/// can safely be sent twice.
+fn Server.send(s: Server, req: http.ClientRequest) -> http.ClientResponse needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    let give_up = std.sys.Clock.now() + s.patience_ms * NS_PER_MS
+    loop {
+        try {
+            return s.send_once(req.clone())?
+        } catch {
+            Refused { status, code, message } => fail Refused { status, code, message },
+            Unreachable { message } => if req.method is .Post || std.sys.Clock.now() >= give_up { fail Unreachable { message } },
+        }
+        std.sys.Clock.sleep(std.time.millis(1_000))
+    }
+}
+
+fn Server.send_once(s: Server, move req: http.ClientRequest) -> http.ClientResponse needs { http.Call } fails { Refused, Unreachable } {
+    let req = if s.token.len() > 0 {
+        (move req).with_bearer(s.token) catch { _ => fail refused(400, "bad_token", "The saved sign-in is damaged. Run `android-fleet login` again.") }
+    } else { req }
+    let timeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 60_000, idle_ms: 60_000, total_ms: 300_000 }
+    let answer = http.Call.execute(req.with_timeout(timeout).with_max_response_bytes(REPLY_MAX)) catch {
+        e => fail Unreachable { message: "${s.url} could not be reached: ${e.describe()}" },
+    }
+    if answer.status >= 200 && answer.status < 300 { return answer }
+    let trouble = answer.json<http.ErrorEnvelope>() catch { _ => fail Unreachable { message: "${s.url} answered with status ${answer.status}." } }
+    fail Refused { status: answer.status, code: trouble.code, message: trouble.message }
+}
+
+fn understood<T: std.Json>(answer: http.ClientResponse) -> T fails { Unreachable } {
+    answer.json<T>() catch { _ => fail Unreachable { message: "The server's answer was not understood. Its version may not match this program's." } }
+}
+
+pub fn Server.get<T: std.Json>(s: Server, path: str) -> T needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    understood<T>(s.send(http.ClientRequest.get("${s.url}$path"))?)?
+}
+
+pub fn Server.post<T: std.Json, B: std.Json>(s: Server, path: str, body: B) -> T needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    understood<T>(s.send(http.ClientRequest.post("${s.url}$path").with_json(body))?)?
+}
+
+pub fn Server.patch<B: std.Json>(s: Server, path: str, body: B) needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    let _ = s.send(http.ClientRequest.patch("${s.url}$path").with_json(body))?
+}
+
+pub fn Server.delete(s: Server, path: str) needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    let _ = s.send(http.ClientRequest.delete("${s.url}$path"))?
+}
+
+/// Sends the file at `local` to `path`, starting at byte `sent`, in pieces the server can take
+/// twice. Returns how much of the file the server has.
+pub fn Server.upload(s: Server, local: str, path: str, sent: u64) -> u64
+    needs { http.Call, std.sys.Clock, std.sys.Fs } fails { Refused, Unreachable, std.sys.IoError } {
+    let at = sent
+    loop {
+        let bytes = read_at(local, at)?
+        // An empty file still has to exist on the other side.
+        if bytes.is_empty() && at > 0 { return at }
+        let n = bytes.len()
+        let _ = s.send(http.ClientRequest.put("${s.url}$path?at=$at").with_bytes_body(bytes))?
+        at += n
+        if n < PIECE { return at }
+    }
+}
+
+/// What the server has of `path` beyond byte `from`, and whether there is more to ask for.
+pub fn Server.fetch(s: Server, path: str, from: u64) -> (Vec<u8>, bool) needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    let answer = s.send(http.ClientRequest.get("${s.url}$path?from=$from"))?
+    let more = answer.header("x-more") == .Some("1")
+    (answer.body, more)
+}
+
+/// Copies `path` from the server into the file at `local`, replacing it.
+pub fn Server.download(s: Server, path: str, local: str) needs { http.Call, std.sys.Clock, std.sys.Fs } fails { Refused, Unreachable, std.sys.IoError } {
+    let fd = std.sys.Fs.open(local, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at: u64 = 0
+    loop {
+        let (bytes, more) = s.fetch(path, at)?
+        std.sys.Fs.write_all(fd, bytes)?
+        at += bytes.len()
+        if !more { return }
+    }
+}

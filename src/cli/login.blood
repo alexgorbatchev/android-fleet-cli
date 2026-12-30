@@ -1,0 +1,65 @@
+/// Signing this machine in: it shows a link and a code, the owner approves in a browser, and the
+/// secret it then receives stays on this machine.
+namespace fleet
+
+const CHECK_EVERY_MS: i64 = 2_000
+
+fn sign_in(say: Say, url: str, name: str, host: bool, open_browser: bool) -> Saved
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let server = Server { url: url.clone(), token: "", patience_ms: PATIENCE_MS }
+    let started = server.post<SignInStarted, SignInAsk>("/api/cli/sign-in", SignInAsk { name: name.clone(), host })?
+    say.line("Open this link to let $name in:\n\n  ${started.url}\n\nCheck that the page shows the code ${started.code}. Waiting for approval, for up to ${span(started.expires_ms)}.")?
+    if open_browser { open_link(started.url) }
+    let give_up = std.sys.Clock.now() + started.expires_ms * NS_PER_MS
+    while std.sys.Clock.now() < give_up {
+        std.sys.Clock.sleep(std.time.millis(CHECK_EVERY_MS))
+        let answer = server.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() }) catch {
+            Unreachable { .. } => SignInAnswer { approved: false },
+            Refused { status, code, message } => fail Refused { status, code, message },
+        }
+        if answer.approved { return Saved { url: url.clone(), token: answer.token, name: answer.name } }
+    }
+    fail Stop { code: MISUSED, message: "Nobody approved the sign-in in time. Run the command again for a new link." }
+}
+
+/// Opens a link in the default browser. The link is on screen as well, so failing is no trouble.
+fn open_link(url: str) needs { std.sys.Process } {
+    let cmd = std.sys.command(if std.os.target() is .MacOs { "open" } else { "xdg-open" })
+    cmd.args = [url.clone()]
+    cmd.timeout_ns = 5_000 * NS_PER_MS
+    let _ = try std.sys.Process.run_status(cmd)
+}
+
+fn host_name() -> str needs { std.sys.Env } {
+    let name = std.sys.Env.hostname() catch { _ => "android-fleet" }
+    name.split(".")[0].clone()
+}
+
+fn log_in(say: Say, o: LoginOptions) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let last = load_saved(LOGIN_FILE)?
+    let known: Option<str> = match last { .Some(s) => .Some(s.url.clone()), .None => std.sys.Env.var_non_empty("ANDROID_FLEET_URL") }
+    let url = o.server ?? known ?? fail Stop { code: MISUSED, message: "Give the server's address, such as `android-fleet login https://fleet.example.com`." }
+    let saved = sign_in(say, clean_url(url)?, o.name ?? host_name(), false, !o.no_browser && !say.agent)?
+    save(LOGIN_FILE, saved)?
+    say.done("Signed in to ${saved.url} as ${saved.name}.")?
+    0
+}
+
+fn log_out(say: Say) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let .Some(saved) = load_saved(LOGIN_FILE)? else {
+        say.done("This machine was not signed in.")?
+        return 0
+    }
+    let server = Server { url: saved.url.clone(), token: saved.token.clone() }
+    server.delete("/api/cli/me") catch {
+        // The server no longer knows this sign-in, which is what was asked for.
+        Refused { status: 401, .. } => (),
+        Refused { status, code, message } => fail Refused { status, code, message },
+        Unreachable { message } => fail Unreachable { message: "$message The sign-in was kept, so that it can be ended on the server too." },
+    }
+    forget(LOGIN_FILE)?
+    say.done("Signed out of ${saved.url}.")?
+    0
+}

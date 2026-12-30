@@ -1,0 +1,192 @@
+/// The server's shared state: the fleet and its keys behind one lock, saved to disk after every
+/// change so a restart never forgets a phone that still needs cleaning.
+namespace fleet
+
+/// What survives a restart.
+@derive(Eq, Show, std.Json)
+pub struct State {
+    pub fleet: Fleet = Fleet {}
+    pub keys: Keys = Keys {}
+}
+
+/// A device a machine has plugged in.
+@derive(Eq, Show, std.Json)
+pub struct Seen {
+    pub machine: str
+    pub device: Attached
+}
+
+/// What the lock protects.
+pub struct Hub {
+    pub state: State = State {}
+    /// Everything plugged in anywhere, whether or not it is in the fleet.
+    pub seen: Vec<Seen> = []
+    pub errands: Vec<Errand> = []
+    pub health_at: Map<str, u64> = Map.new()
+    pub saved_at: u64 = 0
+}
+
+/// Everything a request handler needs. It borrows the lock, so threads can share it.
+pub struct Broker {
+    pub hub: view std.sync.Shared<std.sync.Mutex<Hub>>
+    pub place: Place
+}
+
+@derive(Eq, Show)
+pub struct Place {
+    /// Where state, uploads and output are kept.
+    pub dir: str
+    /// Where people open the page, such as `https://fleet.example.com`.
+    pub url: str
+}
+
+const SAVE_EVERY_MS: u64 = 30_000
+const HEALTH_EVERY_MS: u64 = 60_000
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    let ns: i64 = std.sys.Clock.wall().ns
+    (ns / 1_000_000).to_u64()
+}
+
+/// Reads the state kept in `dir`, creating the directory on first use.
+pub fn Hub.load(dir: str) -> Hub needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.sys.Fs.make_dir_all("$dir/loans")?
+    std.sys.Fs.make_dir_all("$dir/screens")?
+    let hub = Hub {}
+    if std.sys.Fs.exists("$dir/state.json")? {
+        hub.state = std.json.decode<State>(std.sys.Fs.read_text("$dir/state.json")?)?
+        hub.state.fleet.recover(now_ms())
+    }
+    hub
+}
+
+/// Looks at the state, or changes something not worth saving, such as when a loan was renewed.
+pub fn Broker.with<R>(b: Broker, f: |mut Hub| -> R from { f }) -> R {
+    b.hub.with_mutex(f)
+}
+
+/// Changes the state and saves it before anyone hears of the change.
+pub fn Broker.change<R>(b: Broker, f: |mut Hub| -> R from { f }) -> R needs { std.sys.Fs, std.sys.Stdio } {
+    let answer = b.hub.with_mutex(f)
+    b.save()
+    answer
+}
+
+/// Writes the state to disk. Writers take turns and each writes what is current, so the file is
+/// never older than a change that was already acted on. A failed save is reported and the next one
+/// tries again.
+pub fn Broker.save(b: Broker) needs { std.sys.Fs, std.sys.Stdio } {
+    let turn = try std.sys.Fs.lock_path("${b.place.dir}/state.lock")
+    let text = b.with({ mut h => std.json.encode<State>(h.state) })
+    std.sys.Fs.write_atomic("${b.place.dir}/state.json", text) catch {
+        e => std.sys.Stdio.eprintln("The state could not be saved to ${e.path}: ${e.kind.message()}"),
+    }
+    match move turn {
+        .Ok(lock) => std.sys.Fs.Lock.release(move lock),
+        .Err(e) => std.sys.Stdio.eprintln("The state's lock could not be taken: ${e.path}: ${e.kind.message()}"),
+    }
+}
+
+/// Moves time forward. Called about once a second.
+pub fn Broker.tick(b: Broker, now: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    let save = b.with({ mut h =>
+        let before = h.state.fleet.loans.clone()
+        h.tick(now)
+        let due = h.state.fleet.loans != before || now >= h.saved_at + SAVE_EVERY_MS
+        if due { h.saved_at = now }
+        due
+    })
+    if save {
+        b.save()
+        b.prune()
+    }
+}
+
+/// Moves the fleet's clock forward and asks for the health of phones not heard of for a while.
+pub fn Hub.tick(mut h: Hub, now: u64) {
+    h.state.fleet.tick(now)
+    for p in h.state.fleet.phones.clone() {
+        if p.link is .Online && now >= (h.health_at.lookup(p.serial) ?? 0) + HEALTH_EVERY_MS {
+            h.health_at.insert(p.serial.clone(), now)
+            h.ask(p.serial, .Health)
+        }
+    }
+}
+
+/// Adds an errand unless the same one is already waiting.
+pub fn Hub.ask(mut h: Hub, serial: str, chore: Chore) {
+    if h.errands.any({ e => e.serial == serial && e.chore == chore }) { return }
+    h.errands.push(Errand { serial: serial.clone(), chore })
+}
+
+/// What `machine` last reported as plugged in.
+fn Hub.seen_on(h: Hub, machine: str) -> Vec<Attached> {
+    let out: Vec<Attached> = []
+    for s in h.seen {
+        if s.machine == machine { out.push(s.device.clone()) }
+    }
+    out
+}
+
+/// Takes in what `machine` has plugged in, and the jobs it is running if it said. Phones that just
+/// came online, or were never read, get read.
+pub fn Hub.see(mut h: Hub, machine: str, attached: Vec<Attached>, running: Option<Vec<JobRef>>, now: u64) {
+    h.seen.retain({ s => s.machine != machine && !attached.any({ a => a.serial == s.device.serial }) })
+    for a in attached { h.seen.push(Seen { machine: machine.clone(), device: a.clone() }) }
+    let running = running ?? h.state.fleet.running_on(machine)
+    for serial in h.state.fleet.see(machine, attached, running, now) { h.ask(serial, .Facts) }
+    for p in h.state.fleet.phones.clone() {
+        if p.machine == machine && p.link is .Online && p.facts is .None { h.ask(p.serial, .Facts) }
+    }
+}
+
+/// Records what an errand found out.
+pub fn Hub.learn(mut h: Hub, serial: str, found: Found) {
+    if found.facts is .Some(facts) { h.state.fleet.set_facts(serial, facts.clone()) }
+    if found.battery is .Some(battery) { h.state.fleet.set_battery(serial, battery) }
+    if found.isolated is .Some(isolated) { h.state.fleet.set_isolated(serial, isolated) }
+}
+
+/// Hands over the errands for phones plugged into `machine`.
+pub fn Hub.take_errands(mut h: Hub, machine: str) -> Vec<Errand> {
+    let mine: Vec<Errand> = []
+    for e in h.errands {
+        if h.state.fleet.phones.any({ p => p.serial == e.serial && p.machine == machine && p.link is .Online }) { mine.push(e.clone()) }
+    }
+    h.errands.retain({ e => !mine.contains(e) })
+    mine
+}
+
+pub fn Broker.loan_dir(b: Broker, id: str) -> str { "${b.place.dir}/loans/${file_name(id)}" }
+
+pub fn Broker.output_path(b: Broker, id: str, n: u64, stream: str) -> str { "${b.loan_dir(id)}/$n.${file_name(stream)}" }
+
+pub fn Broker.upload_path(b: Broker, id: str, name: str) -> str { "${b.loan_dir(id)}/files/${file_name(name)}" }
+
+pub fn Broker.screen_path(b: Broker, serial: str) -> str { "${b.place.dir}/screens/${file_name(serial)}.png" }
+
+/// Deletes the files of loans that are over: uploads at once, output when the loan leaves the
+/// history.
+fn Broker.prune(b: Broker) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        // Listed before the loans are read, so a loan that starts meanwhile is never missed.
+        let found = std.sys.Fs.list("${b.place.dir}/loans")?
+        let (known, ended) = b.with({ mut h =>
+            let known: Vec<str> = []
+            let ended: Vec<str> = []
+            for l in h.state.fleet.loans {
+                known.push(l.id.clone())
+                if l.state is .Ended { ended.push(l.id.clone()) }
+            }
+            (known, ended)
+        })
+        for entry in found {
+            let dir = b.loan_dir(entry.name)
+            if !known.contains(entry.name) {
+                std.sys.Fs.remove_tree(dir)?
+            } else if ended.contains(entry.name) {
+                std.sys.Fs.remove_tree("$dir/files")?
+            }
+        }
+    } catch { e => std.sys.Stdio.eprintln("Old loan files could not be removed: ${e.path}: ${e.kind.message()}") }
+}

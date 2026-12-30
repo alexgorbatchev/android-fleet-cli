@@ -1,0 +1,172 @@
+`android-fleet` lends real Android phones to coding agents. Plug spare phones into any of your machines, and agents on every machine can borrow one by name or by what it can do, install an app on it, run its tests, and hand it back clean.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-dark.png">
+  <img alt="The fleet's page: requests waiting for an answer, and four phones with their screens and states" src="docs/images/phones-light.png">
+</picture>
+
+# What It Does
+
+- **Lends by need**: ask for a name, a model, an Android version, a processor type, a graphics chip or a feature such as `nfc`, and get a phone that has it.
+- **Keeps a line**: when every phone that fits is busy, the borrower waits its turn. A request that no phone can meet is refused at once, with the reason for each phone.
+- **Tests in one command**: `android-fleet run` installs an app, opens it or runs its instrumentation tests on one phone or on all that fit, and saves screenshots, logs and test output.
+- **Returns phones clean**: apps and files a borrower added are removed, and common display settings are reset. Apps that were already on the phone stay, and a borrower cannot replace them.
+- **Shows what is going on**: a page lists phones, loans, and everything each loan did, and is where you approve sign-ins and longer loans.
+
+# How It Works
+
+- One server keeps the list of phones and who has them.
+- Each machine with phones runs a small background service that connects to the server. Phones can be unplugged, or moved to another machine, at any time.
+- A new phone shows up on the page, and is lent out only after you add it and give it a name.
+- An agent signs in once per machine. You approve it on the page after comparing a short code.
+- The agent borrows a phone, works with it through `android-fleet`, and returns it. The service cleans the phone, and the next in line gets it.
+
+# How it Really Works
+
+- Machines with phones only make outgoing connections to the server, so they need no open ports and can sit in different networks.
+- A loan lasts up to 30 minutes. A borrower can ask for up to 24 hours with a reason, and keeps the normal limit until you agree.
+- A phone comes back by itself when its borrower goes silent: after about a minute during `android-fleet run`, and after 15 minutes for a loan made with `loan create`.
+- Phones are lent with a battery of at least 15% and at most 43 °C.
+- Only phones on a USB cable are offered. Phones connected over Wi-Fi and emulators are left alone.
+- Cloud agents and access keys only get phones that are online but cannot reach your home network. The service checks this from the phone itself, and takes a phone back when that changes.
+- A phone that could not be cleaned is not lent again until you resume it or plug it in again.
+- The server keeps the results of the last 200 loans in its data directory and deletes older ones.
+- Results go to stdout and progress goes to stderr. The exit status is `0` for success, `1` when the app, its tests or a command failed, `2` for wrong use or a missing sign-in, and `3` when there was no phone or the server could not be reached.
+- With `AGENT=1` the output is compact and made for agents.
+
+# Installation
+
+Download the prebuilt binary for your platform from the [latest release](https://github.com/alexgorbatchev/android-fleet-cli/releases/latest), replacing `X.X.X` with the version shown on that page. Linux (x86-64-v3 or arm64, glibc 2.34 or newer) and macOS 15 or newer on Apple silicon are supported.
+
+```bash
+# macOS (Apple Silicon)
+curl -sSL https://github.com/alexgorbatchev/android-fleet-cli/releases/latest/download/android-fleet_X.X.X_darwin_arm64.tar.gz | tar -xz -C ~/.local/bin android-fleet
+```
+
+The server is also published as the container image `ghcr.io/alexgorbatchev/android-fleet`.
+
+# Setup
+
+- [Android SDK platform tools and build tools](https://developer.android.com/tools) - Required on machines with phones, for `adb` and `aapt2`. They are found through `ANDROID_HOME` and in the usual places; set `ANDROID_FLEET_ADB` and `ANDROID_FLEET_AAPT2` for others. Borrowers need neither.
+- **A sign-in proxy** - Required in front of the server's page. It must set the `X-Forwarded-User` header on each request it lets through. The page refuses requests without it.
+
+Run the server where every machine can reach it:
+
+```bash
+docker run -d -v fleet:/data -e ANDROID_FLEET_PUBLIC_URL=https://fleet.example.com ghcr.io/alexgorbatchev/android-fleet
+```
+
+Send `/api/cli/` to port 7801 without the proxy, because machines and the command line sign in with their own tokens. Send everything else to port 7800 through the proxy.
+
+Then, on each machine with phones:
+
+```bash
+android-fleet host setup --server https://fleet.example.com
+```
+
+It allows USB access on Linux, asks for your approval on the page, and installs a background service. It is safe to repeat, and `--dry-run` shows what it would change.
+
+# Quick Start
+
+```bash
+# Sign this machine in to borrow phones
+android-fleet login https://fleet.example.com
+
+# Try an app on any phone with NFC
+android-fleet run app.apk --feature nfc
+
+# Run its instrumentation tests on every phone
+android-fleet run app.apk --test-apk app-tests.apk --phones all
+```
+
+Sample Output:
+```
+[OK] pixel-7a: 12 passed, 0 failed
+[FAIL] pixel-9: 11 passed, 1 failed
+  com.example.maps.MapScreenTest#pinchZooms: java.lang.AssertionError: expected 3 but was 2
+```
+
+For several steps, borrow a phone, use it, and hand it back:
+
+```bash
+loan=$(android-fleet loan create --model "Pixel 7" --task "Check the map" | cut -f1)
+android-fleet loan install "$loan" app.apk
+android-fleet loan launch "$loan" com.example.maps
+android-fleet loan screenshot "$loan" map.png
+android-fleet loan rm "$loan"
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/loan-dark.png">
+  <img alt="A loan on the page, with the steps that ran on the phone and the output of a failed test" src="docs/images/loan-light.png">
+</picture>
+
+# Options & Flags
+
+Every command prints its options with `--help`.
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--help` | `-h` | `false` | Print help |
+| `--version` | `-V` | `false` | Print the version |
+
+`android-fleet run` and `android-fleet loan create` choose a phone with:
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--phone <name>` | | | Only the phone with this name or serial number |
+| `--model <text>` | | | Only a phone whose model contains this |
+| `--android <version>` | | | Only a phone with this Android version |
+| `--min-sdk <api>` | | | Only a phone with at least this API level |
+| `--abi <abi>` | | | Only a phone that runs this processor type; repeatable |
+| `--gpu <text>` | | | Only a phone whose graphics chip contains this |
+| `--feature <feature>` | | | Only a phone with this feature; repeatable |
+| `--limit <time>` | | `30m` | Ask the owner for a longer loan |
+| `--why <text>` | | | Why it is needed for longer; required with `--limit` |
+| `--as <name>` | | | Name shown in the list of loans |
+| `--task <text>` | | | What the phone is for, shown in the list of loans |
+
+`android-fleet run <apk> [command]`
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--test-apk <apk>` | | | Test app to install as well; runs its instrumentation tests |
+| `--runner <class>` | | | Test runner, when the test app declares several |
+| `--option <name=value>` | | | Argument for the test runner; repeatable |
+| `--for <time>` | | `10s` | How long the app has to stay open when no tests or command are given |
+| `--phones <count>` | | `1` | How many phones to run on, or `all` for every phone that fits |
+| `--out <dir>` | | a new temporary directory | Where to put screenshots, logs and test output |
+| `--timeout <time>` | | `20m` | Longest time the tests or command may take |
+
+`android-fleet server run`
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--data-dir <dir>` | | `ANDROID_FLEET_DATA_DIR` | Where to keep loans, sign-ins and results |
+| `--public-url <address>` | | `ANDROID_FLEET_PUBLIC_URL` | Where people open the page |
+| `--address <ip>` | | `127.0.0.1` | Address to listen on |
+| `--api-port <port>` | | `7801` | Port for machines and the command line |
+| `--page-port <port>` | | `7800` | Port for the page; reach it only through a sign-in proxy |
+
+`android-fleet host setup`
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--server <address>` | | the one this machine is signed in to | Server to offer phones to |
+| `--name <name>` | | the host name | Name shown for this machine |
+| `--dry-run` | | `false` | Show what would change without changing anything |
+
+`android-fleet login [address]`
+
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--name <name>` | | the host name | Name shown for this sign-in |
+| `--no-browser` | | `false` | Print the approval link without opening a browser |
+
+# Access Without a Sign-in
+
+Throwaway sandboxes can use an access key instead of `android-fleet login`. Make one on the page under **Access**, and set `ANDROID_FLEET_URL` and `ANDROID_FLEET_TOKEN`. A key works until you cancel it.
+
+# License
+
+[MIT License](LICENSE) (c) 2026 Alex Gorbatchev

@@ -1,0 +1,323 @@
+/// A server and a machine with a pretend phone, talking HTTP to each other in memory.
+namespace fleet
+
+fn tool(program: str, args: Vec<str>) needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let out = try std.sys.Process.run_status(cmd)
+    assert out is .Ok(_)
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } {
+    let done = try std.sys.write_text(path, text)
+    assert done is .Ok(_)
+}
+
+const FAKE_FACTS: str = "[ro.product.model]: [Pixel 7a]\n[ro.build.version.release]: [16]\n[ro.build.version.sdk]: [36]\n[ro.product.cpu.abilist]: [arm64-v8a]\nfeature:android.hardware.nfc\n"
+
+/// Writes a pretend phone for `tests/fake-adb` to serve.
+fn fake_phone(home: str, serial: str) needs { std.sys.Fs, std.sys.Process } {
+    tool("mkdir", ["-p", "$home/$serial"])
+    write("$home/$serial/facts", FAKE_FACTS)
+    write("$home/$serial/battery", "  USB powered: true\n  level: 90\n  temperature: 300\n")
+    write("$home/$serial/packages", "com.kept\n")
+    write("$home/$serial/screen.png", "PNG")
+    write("$home/$serial/log", "log line\n")
+    write("$home/$serial/instrument", "INSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_CODE: -1\n")
+}
+
+/// A server that knows three secrets: `desk` offers phones, `laptop` borrows, `cloud` borrows from
+/// outside. A phone with the serial S7 is plugged in.
+fn fake_home(home: str) -> std.sync.Shared<std.sync.Mutex<Hub>> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let cwd = std.sys.Fs.resolve(".") catch { _ => "." }
+    tool("ln", ["-s", "$cwd/tests/fake-adb", "$home/adb"])
+    fake_phone(home, "S7")
+    write("$home/devices", "S7 device usb:1-1 model:Pixel_7a transport_id:1\n")
+    let hub = Hub.load("$home/state")?
+    for name in ["desk", "laptop", "cloud"] {
+        hub.state.keys.access.push(Access { id: name.clone(), name: name.clone(), hash: hash_of(name), host: name == "desk", outside: name == "cloud", created_at: 1 })
+    }
+    std.sync.Shared.new_mutex(hub)
+}
+
+fn place_in(dir: str) -> Place { Place { dir: dir.clone(), url: "http://hub.test" } }
+
+fn fake_host(bench: view std.sync.Mutex<Bench>, home: str) -> Host from { bench } {
+    Host { bench, server: as_user("desk"), adb: "$home/adb", aapt2: "tests/fake-aapt2", dir: "$home/work", home: ["192.0.2.1"] }
+}
+
+fn as_user(name: str) -> Server { Server { url: "http://hub.test", token: name.clone() } }
+
+/// The code a request was refused with; empty when it was not refused.
+fn refusal(s: Server, method: http.Method, path: str, body: str) -> str needs { http.Call, std.sys.Clock } {
+    let req = http.ClientRequest.new(method, "${s.url}$path")
+    if body.len() > 0 { req = (move req).with_json_body(body) }
+    let _ = s.send(req) catch {
+        Refused { code, .. } => return code,
+        Unreachable { message } => return message,
+    }
+    ""
+}
+
+/// Reports to the server and works until nothing is left to do.
+fn Host.settle(h: Host) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, http.Call } {
+    for _ in 0u64..4 {
+        let synced: Option<()> = try h.sync()
+        assert synced is .Some(_)
+        while h.work_once() {}
+    }
+}
+
+fn Host.borrow(h: Host, me: Server, move want: Want) -> LoanView needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, http.Call } fails { Refused, Unreachable } {
+    let loan = me.post<LoanView, LoanAsk>("/api/cli/loans", LoanAsk { owner: "me", want, ttl_ms: 600_000 })?
+    h.settle()
+    me.get<LoanView>("/api/cli/loans/${loan.id}")?
+}
+
+fn Host.do_now(h: Host, me: Server, id: str, move work: Work) -> Job needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, http.Call } fails { Refused, Unreachable } {
+    let n = me.post<JobAdded, JobAsk>("/api/cli/loans/$id/jobs", JobAsk { title: "job", work, timeout_ms: 5_000 })?.n
+    h.settle()
+    me.get<LoanView>("/api/cli/loans/$id")?.jobs[n].clone()
+}
+
+fn output(me: Server, id: str, n: u64, stream: str, home: str) -> str needs { std.sys.Fs, std.sys.Clock, http.Call } fails { Refused, Unreachable, std.sys.IoError } {
+    let local = "$home/got-$id-$n-$stream"
+    me.download("/api/cli/loans/$id/jobs/$n/$stream", local)?
+    read_lossy(local)
+}
+
+fn put_file(me: Server, id: str, name: str, text: str, home: str) needs { std.sys.Fs, std.sys.Clock, http.Call } fails { Refused, Unreachable, std.sys.IoError } {
+    write("$home/$name", text)
+    let _ = me.upload("$home/$name", "/api/cli/loans/$id/files/$name", 0)?
+}
+
+test "a loan on a pretend phone, from facts to cleanup" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("laptop")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            h.settle()
+            let before = me.get<FleetView>("/api/cli/fleet")?
+            assert before.phones.is_empty() && before.new_phones[0].serial == "S7" && before.new_phones[0].machine == "desk"
+            let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            let phone = me.get<FleetView>("/api/cli/fleet")?.phones[0].clone()
+            assert phone.status == "Ready" && phone.isolated && phone.machine == "desk"
+            assert phone.facts is .Some(f) && f.model == "Pixel 7a"
+            assert phone.battery == .Some(Battery { level: 90, temp: 300, charging: true })
+
+            let loan = h.borrow(me, Want { features: ["nfc"] })?
+            assert loan.state is .Active && loan.phone == "seven"
+            let id = loan.id
+            put_file(me, id, "app.apk", "package: name='com.app'\nlaunchable-activity: name='com.app.Main'\n", home)?
+            put_file(me, id, "app.test.apk", "package: name='com.app.test'\n", home)?
+            put_file(me, id, "kept.apk", "package: name='com.kept'\n", home)?
+            let installed = h.do_now(me, id, .Install { file: "app.apk" })?
+            assert installed.exit_code == .Some(0) && installed.error == ""
+            assert installed.apk is .Some(apk) && apk.package == "com.app" && apk.activity == "com.app.Main"
+            assert h.do_now(me, id, .Install { file: "app.test.apk" })?.exit_code == .Some(0)
+            assert h.do_now(me, id, .Install { file: "kept.apk" })?.error.contains("was on this phone before the loan")
+            assert h.do_now(me, id, .Install { file: "none.apk" })?.error.len() > 0
+            assert read_lossy("$home/S7/packages") == "com.kept\ncom.app\ncom.app.test\n"
+
+            let shell = h.do_now(me, id, .Shell { script: "echo out; echo err >&2; echo $$ANDROID_FLEET_LOAN; exit 3" })?
+            assert shell.exit_code == .Some(3) && shell.error == ""
+            assert output(me, id, shell.n, "out", home)? == "out\n$id\n"
+            assert output(me, id, shell.n, "err", home)? == "err\n"
+
+            let tests = h.do_now(me, id, .Test { package: "com.app.test", runner: "", options: ["class=com.A#b", "debug"] })?
+            assert tests.exit_code == .Some(0) && tests.error == ""
+            assert read_lossy("$home/S7/calls").contains("am instrument -w -r -e 'class' 'com.A#b' -e 'debug' 'true' 'com.app.test/androidx.test.runner.AndroidJUnitRunner'")
+            write("$home/S7/instrument", "INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n")
+            assert h.do_now(me, id, .Test { package: "com.app.test", runner: "R", options: [] })?.exit_code == .Some(1)
+            write("$home/S7/instrument", "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n")
+            assert h.do_now(me, id, .Test { package: "com.app.test", runner: "a/R", options: [] })?.error.starts_with("The test run crashed")
+            assert h.do_now(me, id, .Test { package: "com.none", runner: "", options: [] })?.error.contains("declares no test runner")
+
+            let shot = h.do_now(me, id, .Screenshot)?
+            assert shot.exit_code == .Some(0) && output(me, id, shot.n, "png", home)? == "PNG"
+            me.download("/api/cli/phones/seven/screen", "$home/screen")?
+            assert read_lossy("$home/screen") == "PNG"
+
+            put_file(me, id, "data.bin", "data", home)?
+            assert h.do_now(me, id, .Push { file: "data.bin", path: "$PHONE_DIR/data.bin" })?.exit_code == .Some(0)
+            assert read_lossy("$home/S7/tmp/data.bin") == "data"
+
+            me.delete("/api/cli/loans/$id")?
+            h.settle()
+            let over = me.get<LoanView>("/api/cli/loans/$id")?
+            assert over.state is .Ended && over.reason == RETURNED && over.status == "Returned"
+            assert read_lossy("$home/S7/packages") == "com.kept\n"
+            assert read_lossy("$home/S7/tmp/data.bin") == ""
+            Broker { hub, place: place_in("$home/state") }.tick(now_ms())
+            assert !std.sys.Fs.exists("$home/state/loans/$id/files")?
+            assert output(me, id, shell.n, "out", home)? == "out\n$id\n"
+            assert std.sys.Fs.list("$home/work")?.count({ d => d.name.starts_with(id) }) == 0
+        }
+    }
+}
+
+test "a stuck app fails the cleanup, a second machine cannot interfere, and state survives a restart" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("laptop")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            h.settle()
+            let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            let id = h.borrow(me, Want {})?.id
+            assert refusal(as_user("desk"), .Get, "/api/cli/loans/$id", "") == "no_such_loan"
+            write("$home/S7/packages", "com.kept\ncom.stuck\n")
+            write("$home/S7/sticky", "")
+            me.delete("/api/cli/loans/$id")?
+            h.settle()
+            let stuck = me.get<LoanView>("/api/cli/loans/$id")?
+            assert stuck.state is .Cleaning && stuck.jobs[1].error == "com.stuck could not be uninstalled."
+            let again = Hub.load("$home/state")?.state
+            assert again.fleet.loans[0].state is .Cleaning && again.fleet.loans[0].baseline == .Some(["com.kept"])
+            assert again.keys.access.len() == 3
+        }
+    }
+}
+
+test "a running job stops when its loan ends, and leftovers are swept" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("laptop")
+        let b = Broker { hub, place: place_in("$home/state") }
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            let id = h.borrow(me, Want {})?.id
+            let script = "setsid sleep 77 & echo started; sleep 77"
+            let _ = me.post<JobAdded, JobAsk>("/api/cli/loans/$id/jobs", JobAsk { title: "hang", work: .Shell { script }, timeout_ms: 60_000 })?
+            h.sync()?
+            scope {
+                let worker = fork {
+                    let api = hub.share()
+                    provide { Api(move api, place_in("$home/state")), http.Call.Loopback } { h.work_once() }
+                }
+                for _ in 0u64..100 {
+                    if read_lossy(b.output_path(id, 1, "out")) == "started\n" { break }
+                    std.sys.Clock.sleep(std.time.millis(20))
+                }
+                let gone: Option<()> = try me.delete("/api/cli/loans/$id")
+                let told: Option<()> = try h.sync()
+                assert gone is .Some(_) && told is .Some(_)
+                assert worker.join_ok()
+            }
+            h.settle()
+            let over = me.get<LoanView>("/api/cli/loans/$id")?
+            assert over.jobs[1].error == "It was stopped." && over.state is .Ended
+            let find = std.sys.command("sh")
+            find.args = ["-c", "grep -ls ANDROID_FLEET_LOAN=$id /proc/[0-9]*/environ | wc -l"]
+            assert std.sys.Process.run(find)?.stdout.trim() == "0"
+        }
+    }
+}
+
+test "a job that takes too long is stopped, and a missing adb is reported" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("laptop")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            let id = h.borrow(me, Want {})?.id
+            let n = me.post<JobAdded, JobAsk>("/api/cli/loans/$id/jobs", JobAsk { title: "slow", work: .Shell { script: "echo hi; sleep 30" }, timeout_ms: 300 })?.n
+            h.settle()
+            assert me.get<LoanView>("/api/cli/loans/$id")?.jobs[n].error.starts_with("It was stopped after")
+            assert output(me, id, n, "out", home)? == "hi\n"
+            write("$home/broken", "")
+            h.sync()?
+            let seen = me.get<FleetView>("/api/cli/fleet")?
+            assert seen.machines[0].error == "adb: cannot connect to daemon" && seen.phones[0].tone is .Busy
+        }
+    }
+}
+
+test "a borrower from outside only gets a phone kept off the home network" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("cloud")
+        write("$home/S7/on_home_network", "")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            let _ = as_user("laptop").post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            assert refusal(me, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000}") == "no_match"
+            let seen = me.get<FleetView>("/api/cli/fleet")?
+            assert seen.phones.is_empty() && seen.machines.is_empty() && seen.new_phones.is_empty()
+            assert refusal(me, .Post, "/api/cli/phones", "{\"serial\":\"S8\",\"name\":\"mine\"}") == "outside"
+            hub.with_mutex({ mut hub => hub.state.fleet.set_isolated("S7", true) })
+            assert h.borrow(me, Want {})?.state is .Active
+            assert as_user("laptop").get<FleetView>("/api/cli/fleet")?.loans.len() == 1
+            // The phone moves to the home network, so it is taken back.
+            hub.with_mutex({ mut hub => hub.state.fleet.set_isolated("S7", false) })
+            h.settle()
+            assert me.get<FleetView>("/api/cli/fleet")?.loans[0].reason == "the phone joined the home network"
+        }
+    }
+}
+
+test "quoted text stays one word" {
+    assert quoted("it's") == "'it'\\''s'"
+    assert file_name("../../etc/passwd") == "_._.._etc_passwd"
+    assert file_name(".hidden") == "_hidden"
+    assert file_name("app-1.0_x.apk") == "app-1.0_x.apk"
+}
+
+/// What the phone would say when it is on `network`, with `ping` pretending.
+fn reach_from(network: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let world = "nc() { return 1; }; ping() { case \"$$3 $network\" in *' offline') false ;; '10.0.0.1 home') true ;; 10.0.0.1*) false ;; esac; }"
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", "$world; ${reach_script(["10.0.0.1"])}"]
+    std.sys.Process.run(cmd)?.stdout.trim()
+}
+
+test "only a phone on another network counts as kept off the home network" {
+    provide { std.sys.Host } {
+        assert reach_from("home")? == "reached"
+        assert reach_from("guest")? == "apart"
+        assert reach_from("offline")? == "offline"
+    }
+}

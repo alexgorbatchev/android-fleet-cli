@@ -1,0 +1,306 @@
+/// What the page and the command line show. The words for every state are chosen here, so both say
+/// the same thing.
+namespace fleet
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Tone {
+    @std.Json(rename: "good")
+    Good,
+    @std.Json(rename: "busy")
+    Busy,
+    @std.Json(rename: "warn")
+    Warn,
+    @std.Json(rename: "off")
+    Off,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PhoneView {
+    pub serial: str
+    pub name: str
+    pub machine: str
+    pub status: str
+    pub tone: Tone
+    /// What went wrong and what to do about it; empty when nothing did.
+    pub trouble: str = ""
+    pub paused: bool
+    pub isolated: bool
+    pub facts: Option<Facts>
+    pub battery: Option<Battery>
+    /// The loan that has it now.
+    pub loan: str = ""
+    pub shot_at: u64
+    pub seen_at: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LoanView {
+    pub id: str
+    pub owner: str
+    pub task: str
+    pub status: str
+    pub tone: Tone
+    pub state: LoanState
+    /// Name of the phone it has or had.
+    pub phone: str
+    pub wants: str
+    pub reason: str
+    pub ask: Option<Ask>
+    pub created_at: u64
+    pub granted_at: u64
+    pub ended_at: u64
+    /// When the phone must be back; 0 while waiting.
+    pub due_at: u64
+    /// Place in line; 0 when it is not waiting.
+    pub place: u64
+    /// What is being done on the phone right now; empty when nothing is.
+    pub doing: str = ""
+    pub jobs: Vec<Job>
+}
+
+/// One job of a loan, in the page's words.
+@derive(Eq, Show, std.Json)
+pub struct StepView {
+    pub n: u64
+    pub title: str
+    pub status: str
+    pub tone: Tone
+    /// Why it could not finish; empty when it did.
+    pub error: str
+    /// Which tests failed, and why.
+    pub failures: Vec<str>
+    pub has_output: bool
+    pub has_picture: bool
+    pub started_at: u64
+    pub ended_at: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StepsView {
+    pub steps: Vec<StepView>
+}
+
+/// A phone somebody plugged in that is not in the fleet.
+@derive(Eq, Show, std.Json)
+pub struct NewPhone {
+    pub serial: str
+    pub model: str
+    pub machine: str
+    pub link: Link
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MachineView {
+    pub name: str
+    pub online: bool
+    pub version: str
+    pub seen_at: u64
+    pub error: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AccessView {
+    pub id: str
+    pub name: str
+    pub host: bool
+    pub outside: bool
+    pub key: bool
+    pub created_at: u64
+    pub used_at: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SignInView {
+    pub code: str
+    pub name: str
+    pub host: bool
+    pub created_at: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FleetView {
+    pub now: u64
+    pub phones: Vec<PhoneView>
+    pub machines: Vec<MachineView>
+    pub new_phones: Vec<NewPhone>
+    /// Newest first.
+    pub loans: Vec<LoanView>
+}
+
+/// Everything the owner's page shows. Times that move while nothing happens are left out or
+/// rounded, so the page only downloads it again when something changed.
+@derive(Eq, Show, std.Json)
+pub struct PageView {
+    pub version: str
+    pub phones: Vec<PhoneView>
+    pub machines: Vec<MachineView>
+    pub new_phones: Vec<NewPhone>
+    /// Newest first, without their jobs.
+    pub loans: Vec<LoanView>
+    pub access: Vec<AccessView>
+    pub sign_ins: Vec<SignInView>
+}
+
+pub fn Fleet.phone_view(f: Fleet, p: Phone) -> PhoneView {
+    let held = f.holder(p.serial)
+    let (status, tone): (str, Tone) = match held {
+        .Some(i) => match f.loans[i].state {
+            .Preparing => ("Getting ready", .Busy),
+            .Cleaning => if p.link is .Online { ("Being cleaned", .Busy) } else { ("Needs cleaning when it returns", .Warn) },
+            _ => ("On loan", .Busy),
+        },
+        .None => match p.unready() {
+            .None => ("Ready", .Good),
+            .Some(why) => (capital(why), if p.trouble.len() > 0 || p.link is .Unauthorized | .NoPermission { .Warn } else { .Off }),
+        },
+    }
+    PhoneView {
+        serial: p.serial.clone(), name: p.name.clone(), machine: p.machine.clone(), status, tone,
+        trouble: advice(p), paused: p.paused, isolated: p.isolated, facts: p.facts.clone(), battery: p.battery,
+        loan: match held { .Some(i) => f.loans[i].id.clone(), .None => "" },
+        shot_at: p.shot_at, seen_at: p.seen_at,
+    }
+}
+
+fn advice(p: Phone) -> str {
+    match p.link {
+        .Unauthorized => "Unlock the phone, choose Always allow from this computer, and tap Allow.",
+        .NoPermission => "Run `android-fleet host setup` on ${p.machine}, which lets it open the phone's USB connection.",
+        _ => if p.trouble.len() > 0 { "${p.trouble}. Check the phone, then plug it in again or resume it." } else { "" },
+    }
+}
+
+fn capital(text: str) -> str {
+    if text.len() == 0 { return "" }
+    let first = std.text.ascii_upper_str(text[..1].clone())
+    first.push(text[1..])
+    first
+}
+
+/// A request in words, such as `arm64-v8a, nfc`.
+pub fn Want.words(w: Want) -> str {
+    let parts: Vec<str> = []
+    if w.phone.len() > 0 { parts.push(w.phone.clone()) }
+    if w.model.len() > 0 { parts.push(w.model.clone()) }
+    if w.android.len() > 0 { parts.push("Android ${w.android}") }
+    if w.min_sdk > 0 { parts.push("API ${w.min_sdk} or newer") }
+    if w.gpu.len() > 0 { parts.push("${w.gpu} GPU") }
+    if w.abis.len() > 0 { parts.push(std.text.join(w.abis, " or ")) }
+    for feature in w.features { parts.push(feature.clone()) }
+    if parts.is_empty() { "any phone" } else { std.text.join(parts, ", ") }
+}
+
+pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
+    let place: u64 = if l.state is .Waiting {
+        f.loans.count({ other => other.state is .Waiting && other.created_at < l.created_at }) + 1
+    } else { 0 }
+    let (status, tone): (str, Tone) = match l.state {
+        .Waiting => ("Waiting for a phone", .Off),
+        .Preparing => ("Getting the phone ready", .Busy),
+        .Active => ("Using the phone", .Busy),
+        .Cleaning => ("Cleaning the phone", .Busy),
+        .Ended => (capital(l.reason), if l.reason == RETURNED { .Good } else { .Warn }),
+    }
+    LoanView {
+        id: l.id.clone(), owner: l.owner.clone(), task: l.task.clone(), status, tone, state: l.state,
+        phone: match f.phone_at(l.phone) { .Some(i) => f.phones[i].name.clone(), .None => l.phone.clone() },
+        wants: l.want.words(), reason: l.reason.clone(), ask: l.ask.clone(), created_at: l.created_at, granted_at: l.granted_at,
+        ended_at: l.ended_at, due_at: if l.granted_at > 0 { l.granted_at + l.limit_ms } else { 0 }, place,
+        doing: match l.jobs.find_index({ j => j.state is .Running }) { .Some(i) => l.jobs[i].title.clone(), .None => "" },
+        jobs: l.jobs.clone(),
+    }
+}
+
+fn Job.step_view(j: Job) -> StepView {
+    let (status, tone): (str, Tone) = match j.state {
+        .Queued => ("Waiting its turn", .Off),
+        .Running => ("Running", .Busy),
+        .Done => if j.tests is .Some(t) {
+            (t.words(), if t.finished && t.failed == 0 && j.exit_code == .Some(0) { .Good } else { .Warn })
+        } else if j.exit_code is .Some(code) {
+            if code == 0 { ("Done", .Good) } else { ("Failed with status $code", .Warn) }
+        } else {
+            ("Could not finish", .Warn)
+        },
+    }
+    StepView {
+        n: j.n, title: j.title.clone(), status, tone, error: j.error.clone(),
+        failures: match j.tests { .Some(t) => t.failures.clone(), .None => [] },
+        has_output: j.started_at > 0 && !(j.work is .Screenshot),
+        has_picture: j.work is .Screenshot && j.exit_code == .Some(0),
+        started_at: j.started_at, ended_at: j.ended_at,
+    }
+}
+
+/// How a test run went, such as `12 passed, 1 failed`.
+pub fn TestTally.words(t: TestTally) -> str {
+    let parts: Vec<str> = ["${t.passed} passed", "${t.failed} failed"]
+    if t.skipped > 0 { parts.push("${t.skipped} skipped") }
+    std.text.join(parts, ", ")
+}
+
+pub fn Fleet.steps_view(f: Fleet, id: str) -> Option<StepsView> {
+    let .Some(i) = f.loan_at(id) else { return .None }
+    let steps: Vec<StepView> = []
+    for j in f.loans[i].jobs { steps.push(j.step_view()) }
+    .Some(StepsView { steps })
+}
+
+/// Why a loan ended when nothing went wrong.
+pub const RETURNED: str = "returned"
+
+/// The fleet as `viewer` may see it. A borrower from outside sees no loans but its own, and nothing
+/// that is not in the fleet.
+pub fn Hub.fleet_view(h: Hub, viewer: Option<Access>, now: u64) -> FleetView {
+    let f = h.state.fleet.clone()
+    let outside = match viewer { .Some(a) => a.outside, .None => false }
+    let phones: Vec<PhoneView> = []
+    for p in f.phones {
+        if !outside || p.isolated {
+            let view = f.phone_view(p)
+            if outside { view.loan = "" }
+            phones.push(view)
+        }
+    }
+    let loans: Vec<LoanView> = []
+    for i in 0..f.loans.len() {
+        let l = f.loans[f.loans.len() - 1 - i].clone()
+        let mine = match viewer { .Some(a) => a.id == l.access, .None => true }
+        if !outside || mine { loans.push(f.loan_view(l)) }
+    }
+    let new_phones: Vec<NewPhone> = []
+    let machines: Vec<MachineView> = []
+    if !outside {
+        for s in h.seen {
+            if f.phone_at(s.device.serial) is .None {
+                new_phones.push(NewPhone { serial: s.device.serial.clone(), model: s.device.model.clone(), machine: s.machine.clone(), link: s.device.link })
+            }
+        }
+        for m in f.machines {
+            machines.push(MachineView { name: m.name.clone(), online: now <= m.seen_at + MACHINE_SILENT_MS, version: m.version.clone(), seen_at: m.seen_at, error: m.error.clone() })
+        }
+    }
+    FleetView { now, phones, machines, new_phones, loans }
+}
+
+pub fn Access.view(a: Access) -> AccessView {
+    AccessView { id: a.id.clone(), name: a.name.clone(), host: a.host, outside: a.outside, key: a.key, created_at: a.created_at, used_at: a.used_at }
+}
+
+pub fn Broker.page_view(b: Broker, now: u64) -> PageView {
+    b.with({ mut h =>
+        let access: Vec<AccessView> = []
+        for a in h.state.keys.access { access.push(AccessView { used_at: a.used_at - a.used_at % 60_000, ..a.view() }) }
+        let sign_ins: Vec<SignInView> = []
+        for s in h.state.keys.waiting(now) { sign_ins.push(SignInView { code: s.code.clone(), name: s.name.clone(), host: s.host, created_at: s.created_at }) }
+        let fleet = h.fleet_view(.None, now)
+        for i in 0..fleet.phones.len() {
+            if h.state.fleet.phones[i].link is .Online { fleet.phones[i].seen_at = 0 }
+        }
+        for m in mut fleet.machines { if m.online { m.seen_at = 0 } }
+        for l in mut fleet.loans { l.jobs.clear() }
+        PageView {
+            version: VERSION, phones: fleet.phones, machines: fleet.machines, new_phones: fleet.new_phones, loans: fleet.loans, access, sign_ins,
+        }
+    })
+}

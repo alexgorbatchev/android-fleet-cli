@@ -1,0 +1,85 @@
+namespace fleet
+
+test "adb devices" {
+    let found = parse_devices("""
+        * daemon started successfully
+        List of devices attached
+        A1B2C3D4E5         unauthorized usb:5-1 transport_id:18
+        A1B2C3                 device usb:5-2 product:lynx model:Pixel_7a device:lynx transport_id:19
+        emulator-5584          device product:sdk model:sdk device:emu64x transport_id:20
+        adb-A1B2C3-Xy._adb-tls-connect._tcp device product:yogi model:Pixel_11 device:yogi transport_id:21
+        192.168.1.20:5555      device product:yogi model:Pixel_11 device:yogi transport_id:22
+        R58M\tno permissions (user in plugdev group; are your udev rules wrong?); see [http://x] usb:1-2
+        OLD offline
+        """)
+    assert found.len() == 4
+    assert found[0] == Attached { serial: "A1B2C3D4E5", link: .Unauthorized, model: "", usb: "5-1" }
+    assert found[1] == Attached { serial: "A1B2C3", link: .Online, model: "Pixel 7a", usb: "5-2" }
+    assert found[2].link is .NoPermission && found[2].usb == "1-2"
+    assert found[3].link is .Offline
+}
+
+test "phone facts" {
+    let text = """
+        [ro.build.id]: [BP4A.260505.001]
+        [ro.build.version.release]: [16]
+        [ro.build.version.sdk]: [36]
+        [ro.build.version.security_patch]: [2026-05-05]
+        [ro.product.cpu.abilist]: [arm64-v8a,armeabi-v7a]
+        [ro.product.model]: [Pixel 7a]
+        [ro.empty]: []
+        feature:reqGlEsVersion=0x30002
+        feature:android.hardware.vulkan.version=4206592
+        feature:android.hardware.nfc
+        Physical size: 1080x2400
+        MemTotal:        7654321 kB
+        GLES: ARM, Mali-G710, OpenGL ES 3.2 v1.r44p1
+        """
+    assert parse_facts(text) == .Some(Facts {
+        model: "Pixel 7a", android: "16", sdk: 36, abis: ["arm64-v8a", "armeabi-v7a"], gpu: "Mali-G710",
+        features: ["android.hardware.nfc", "android.hardware.vulkan.version"], width: 1080, height: 2400,
+        ram_mb: 7474, build: "BP4A.260505.001", patch: "2026-05-05",
+    })
+    // A phone still booting answers getprop before the package service is up.
+    assert parse_facts("[ro.build.version.sdk]: [36]\ncmd: Can't find service: package") is .None
+    assert parse_facts("") is .None
+}
+
+test "battery" {
+    let text = "Current Battery Service state:\n  AC powered: false\n  USB powered: true\n  level: 83\n  scale: 100\n  temperature: 291\n"
+    assert parse_battery(text) == .Some(Battery { level: 83, temp: 291, charging: true })
+    assert parse_battery("  USB powered: false\n  level: 5\n  temperature: -20") == .Some(Battery { level: 5, temp: -20, charging: false })
+    assert parse_battery("Can't find service: battery") is .None
+}
+
+test "apk badging" {
+    let text = """
+        package: name='com.example.app' versionCode='1' versionName='0.1.0'
+        minSdkVersion:'26'
+        targetSdkVersion:'34'
+        launchable-activity: name='com.example.app.Main'  label='' icon=''
+        launchable-activity: name='com.example.app.Other'  label='' icon=''
+        native-code: 'arm64-v8a' 'x86_64'
+        """
+    assert parse_badging(text) == .Some(Apk { package: "com.example.app", activity: "com.example.app.Main", min_sdk: 26, abis: ["arm64-v8a", "x86_64"] })
+    assert parse_badging("package: name='t'\n") == .Some(Apk { package: "t", activity: "", min_sdk: 0, abis: [] })
+    assert parse_badging("error: not an APK") is .None
+}
+
+test "instrumentation runner and packages" {
+    let text = "instrumentation:com.a.test/androidx.test.runner.AndroidJUnitRunner (target=com.a)\n"
+    assert find_runner(text, "com.a.test") == .Some("com.a.test/androidx.test.runner.AndroidJUnitRunner")
+    assert find_runner(text, "com.a") is .None
+    assert parse_packages("package:com.a\npackage:com.b\nWARNING\n") == ["com.a", "com.b"]
+}
+
+test "instrumentation verdicts" {
+    let good = "INSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_STATUS_CODE: -3\nINSTRUMENTATION_CODE: -1\n"
+    assert tally_tests(good) == TestTally { passed: 1, skipped: 1, finished: true }
+    let bad = "INSTRUMENTATION_STATUS: class=com.A\nINSTRUMENTATION_STATUS: test=opens\nINSTRUMENTATION_STATUS: stack=java.lang.AssertionError: no\n\tat x\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n"
+    assert tally_tests(bad) == TestTally { failed: 1, finished: true, failures: ["com.A#opens: java.lang.AssertionError: no"] }
+    let crash = "INSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: -1\n"
+    assert tally_tests(crash) == TestTally {}
+    assert tally_tests("INSTRUMENTATION_FAILED: com.a.test/x\nINSTRUMENTATION_CODE: -1") == TestTally {}
+    assert !tally_tests("INSTRUMENTATION_STATUS_CODE: 0").finished
+}

@@ -1,0 +1,180 @@
+/// `android-fleet host`: offering the phones plugged into this machine.
+namespace fleet
+
+const RULE_PATH: str = "/etc/udev/rules.d/51-android-fleet.rules"
+const UNIT: str = "android-fleet-host.service"
+const AGENT_LABEL: str = "dev.android-fleet.host"
+/// Work done at once: phones run their jobs side by side, and errands fit in between.
+const WORKERS: u64 = 12
+
+/// Lets `group` open every phone with USB debugging on. The last part of the match is ADB's own
+/// interface number, so other devices are left alone.
+fn udev_rule(group: str) -> str {
+    "# Written by `android-fleet host setup`.\nSUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", ENV{ID_USB_INTERFACES}==\"*:ff4201:*\", MODE=\"0660\", GROUP=\"$group\"\n"
+}
+
+/// Restarting the service must not stop the shared ADB server, which other tools use, so only the
+/// service's own process is stopped.
+fn systemd_unit(program: str, sdk: str) -> str {
+    let env = if sdk.len() > 0 { "Environment=\"ANDROID_HOME=$sdk\"\n" } else { "" }
+    "[Unit]\nDescription=Offers the phones plugged into this machine to android-fleet\nAfter=network-online.target\n\n[Service]\nExecStart=\"$program\" host run\n${env}Restart=always\nRestartSec=5\nKillMode=process\n\n[Install]\nWantedBy=default.target\n"
+}
+
+fn launch_agent(program: str, sdk: str, log: str) -> str {
+    let env = if sdk.len() > 0 { "<key>EnvironmentVariables</key><dict><key>ANDROID_HOME</key><string>$sdk</string></dict>\n" } else { "" }
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>$AGENT_LABEL</string>\n<key>ProgramArguments</key><array><string>$program</string><string>host</string><string>run</string></array>\n$env<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>AbandonProcessGroup</key><true/>\n<key>StandardErrorPath</key><string>$log</string>\n</dict></plist>\n"
+}
+
+/// The Android tools on this machine.
+struct Tools {
+    sdk: str
+    adb: str
+    aapt2: str
+}
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { _ => false } }
+
+/// Where a program is on the search path; empty when it is not.
+fn which(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() > 0 && is_file("$dir/$name") { return "$dir/$name" }
+    }
+    ""
+}
+
+/// Looks for `adb` and the newest `aapt2` in the Android SDK, then on the search path.
+fn find_tools() -> Tools needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let places: Vec<str> = [std.sys.Env.var("ANDROID_HOME") ?? "", std.sys.Env.var("ANDROID_SDK_ROOT") ?? "", "$home/Android/Sdk", "$home/Library/Android/sdk"]
+    let sdk: str = ""
+    for place in places {
+        if sdk.len() == 0 && place.len() > 0 && is_file("$place/platform-tools/adb") { sdk = place.clone() }
+    }
+    let adb = std.sys.Env.var_non_empty("ANDROID_FLEET_ADB") ?? if sdk.len() > 0 { "$sdk/platform-tools/adb" } else { which("adb") }
+    let aapt2 = std.sys.Env.var_non_empty("ANDROID_FLEET_AAPT2") ?? newest_aapt2(sdk)
+    if aapt2.len() == 0 { aapt2 = which("aapt2") }
+    Tools { sdk, adb, aapt2 }
+}
+
+fn newest_aapt2(sdk: str) -> str needs { std.sys.Fs } {
+    let best: Vec<u64> = []
+    let path: str = ""
+    for d in std.sys.Fs.list("$sdk/build-tools") catch { _ => [] } {
+        let version = version_of(d.name)
+        if is_file("$sdk/build-tools/${d.name}/aapt2") && (path.len() == 0 || newer(version, best)) {
+            best = version
+            path = "$sdk/build-tools/${d.name}/aapt2"
+        }
+    }
+    path
+}
+
+fn version_of(name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for part in name.split("-")[0].split(".") { out.push(number(part)) }
+    out
+}
+
+fn newer(a: Vec<u64>, b: Vec<u64>) -> bool {
+    for i in 0..std.num.min(a.len(), b.len()) {
+        if a[i] != b[i] { return a[i] > b[i] }
+    }
+    a.len() > b.len()
+}
+
+/// This machine's own address on its network, and its router's. A phone that can reach either is
+/// not kept apart from the home network.
+fn home_addresses() -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    if std.os.target() is .MacOs {
+        let route = ask("route", ["-n", "get", "default"]) catch { _ => "" }
+        for line in route.lines() {
+            if after(line.trim().clone(), "gateway:") is .Some(a) { out.push(a) }
+            if after(line.trim().clone(), "interface:") is .Some(card) {
+                let own = ask("ipconfig", ["getifaddr", card]) catch { _ => "" }
+                if own.trim().len() > 0 { out.push(own.trim().clone()) }
+            }
+        }
+    } else {
+        // Asks the kernel how it would reach the internet; nothing is sent.
+        let words = words(ask("ip", ["-4", "route", "get", "1.1.1.1"]) catch { _ => "" })
+        for i in 0..words.len() {
+            if (words[i] == "via" || words[i] == "src") && i + 1 < words.len() { out.push(words[i + 1].clone()) }
+        }
+    }
+    out
+}
+
+/// The program to start at boot: the one on the search path when there is one, because that keeps
+/// its place when it is updated.
+fn own_program() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let found = which("android-fleet")
+    if found.len() > 0 { return found }
+    std.sys.Process.self_path() ?? "android-fleet"
+}
+
+/// Offers phones until stopped.
+fn offer(say: Say) -> u8
+    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+    let .Some(saved) = load_saved(HOST_FILE)? else { fail Stop { code: MISUSED, message: "This machine does not offer phones yet. Run `android-fleet host setup`." } }
+    let tools = find_tools()
+    if tools.adb.len() == 0 { fail Stop { code: MISUSED, message: "adb was not found. Install the Android SDK platform tools, or set ANDROID_FLEET_ADB." } }
+    let cache = std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? "${home_dir()?}/.cache"
+    let dir = "$cache/android-fleet/host"
+    // Whatever is here belongs to jobs of an earlier run, which the server has given up by now.
+    std.sys.Fs.remove_tree(dir)?
+    std.sys.Fs.make_dir_all(dir)?
+    let bench = std.sync.Mutex.new(Bench {})
+    defer { let _ = std.sync.Mutex.into_inner(move bench) }
+    let h = Host {
+        bench, server: Server { url: saved.url.clone(), token: saved.token.clone() }, adb: tools.adb.clone(),
+        aapt2: if tools.aapt2.len() > 0 { tools.aapt2.clone() } else { "aapt2" }, dir, home: home_addresses(),
+    }
+    say.note("Offering phones to ${saved.url} as ${saved.name}.")
+    // The system stops this program by ending the process, so nothing ever sets this.
+    let stop = std.sync.Atomic.new(false)
+    h.serve(say, stop)
+    0
+}
+
+/// Works and reports until `stop` is set.
+fn Host.serve(h: Host, say: Say, stop: std.sync.Atomic<bool>)
+    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    scope {
+        let crew = fork { h.crew(WORKERS, stop) }
+        provide { http.Call.FromClient } { h.keep_in_touch(say, stop) }
+        crew.join_ok()
+    }
+}
+
+/// Runs `n` workers until `stop` is set: this one, and the rest beside it.
+fn Host.crew(h: Host, n: u64, stop: std.sync.Atomic<bool>)
+    needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    scope {
+        let rest = fork { if n > 1 { h.crew(n - 1, stop) } }
+        provide { http.Call.FromClient } {
+            while !stop.load(.Acquire) {
+                if !h.work_once() { std.sys.Clock.sleep(std.time.millis(100)) }
+            }
+        }
+        rest.join_ok()
+    }
+}
+
+/// Reports to the server until `stop` is set, faster while a phone is on loan. Trouble is mentioned once.
+fn Host.keep_in_touch(h: Host, say: Say, stop: std.sync.Atomic<bool>) needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let trouble: str = ""
+    while !stop.load(.Acquire) {
+        let now_trouble: str = ""
+        h.sync() catch {
+            Refused { message, .. } => { now_trouble = message },
+            Unreachable { message } => { now_trouble = message },
+        }
+        if now_trouble != trouble {
+            say.note(if now_trouble.len() > 0 { now_trouble } else { "In touch with the server again." })
+            trouble = now_trouble
+        }
+        let busy = h.bench.with({ mut b => b.busy })
+        std.sys.Clock.sleep(std.time.millis(if trouble.len() > 0 { 5_000 } else if busy { 250 } else { 1_000 }))
+    }
+}

@@ -1,0 +1,100 @@
+#!/bin/sh
+# Stands in for `adb` in tests and screenshots, with no phone attached.
+#
+# Its phones live in the directory named by FAKE_ADB_HOME, or beside this script:
+#   devices             what `adb devices -l` prints
+#   <serial>/facts      what the server's fact-finding script prints
+#   <serial>/battery    what `dumpsys battery` prints
+#   <serial>/packages   one installed package per line
+#   <serial>/screen.png the phone's screen
+#   <serial>/sticky     when present, uninstalling fails
+#   <serial>/crashes    when present, apps close right after opening
+#   <serial>/on_home_network  when present, the phone can reach the home network
+#   <serial>/offline    when present, the phone is on no network
+#   <serial>/calls      written here: every command the phone received
+#
+# Shell scripts run for real in `sh`, with Android's own commands replaced by functions and the
+# loan directory moved under the phone's directory.
+home=${FAKE_ADB_HOME:-$(dirname "$0")}
+phone_dir=/data/local/tmp/android-fleet
+
+if [ "$1" = devices ]; then
+    [ -e "$home/broken" ] && { echo "adb: cannot connect to daemon" >&2; exit 1; }
+    echo "List of devices attached"
+    cat "$home/devices"
+    exit
+fi
+
+[ "$1" = -s ] || { echo "fake adb: expected -s" >&2; exit 2; }
+serial=$2
+shift 2
+phone=$home/$serial
+grep -q "^$serial .*device " "$home/devices" || { echo "adb: device '$serial' not found" >&2; exit 1; }
+echo "$*" >>"$phone/calls"
+
+case $1 in
+install)
+    for file in "$@"; do :; done
+    package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$file")
+    [ -n "$package" ] || { echo "adb: failed to install $file: INSTALL_PARSE_FAILED_NOT_APK" >&2; exit 1; }
+    grep -qx "$package" "$phone/packages" || echo "$package" >>"$phone/packages"
+    echo "Performing Streamed Install"
+    echo Success
+    ;;
+exec-out)
+    cat "$phone/screen.png"
+    ;;
+push)
+    target=$(printf %s "$3" | sed "s#$phone_dir#$phone/tmp#")
+    mkdir -p "$(dirname "$target")"
+    cp "$2" "$target" && echo "$2: 1 file pushed"
+    ;;
+shell)
+    shift
+    [ "$1" = -n ] && shift
+    case $1 in
+    getprop*) cat "$phone/facts"; exit ;;
+    "dumpsys battery") cat "$phone/battery"; exit ;;
+    "screencap -p") cat "$phone/screen.png"; exit ;;
+    esac
+    export phone
+    printf '%s\n' "$1" | sed "s#$phone_dir#$phone/tmp#g" >"$phone/script.$$"
+    cat - "$phone/script.$$" >"$phone/run.$$" <<'E'
+ping() { [ ! -e "$phone/offline" ] && { [ "$3" = 1.1.1.1 ] || [ -e "$phone/on_home_network" ]; }; }
+settings() { :; }
+cmd() { :; }
+nc() { return 1; }
+pidof() { [ ! -e "$phone/crashes" ]; }
+input() { :; }
+wm() { :; }
+svc() { :; }
+am() {
+    [ "$1" = instrument ] && cat "$phone/instrument"
+    [ "$1" = start ] && echo "Status: ok"
+    :
+}
+logcat() { [ "$1" = -c ] || cat "$phone/log" 2>/dev/null; }
+pm() {
+    case "$1 $2" in
+    "list packages") sed 's/^/package:/' "$phone/packages" ;;
+    "list instrumentation") sed -n 's/^\(.*\)\.test$/instrumentation:\1.test\/androidx.test.runner.AndroidJUnitRunner (target=\1)/p' "$phone/packages" ;;
+    uninstall*)
+        [ -e "$phone/sticky" ] && { echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; return 1; }
+        grep -vx "$2" "$phone/packages" >"$phone/packages.new"
+        mv "$phone/packages.new" "$phone/packages"
+        echo Success
+        ;;
+    esac
+}
+E
+    rm -f "$phone/script.$$"
+    # The shell has read the whole file by the time `exec` returns control to it, so it can go.
+    exec 3<"$phone/run.$$"
+    rm -f "$phone/run.$$"
+    exec sh /dev/fd/3
+    ;;
+*)
+    echo "fake adb: unknown command $1" >&2
+    exit 2
+    ;;
+esac

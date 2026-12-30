@@ -1,0 +1,265 @@
+/// Everything the command line does except running the server and offering phones.
+namespace fleet
+
+fn do_phone(c: PhoneCommand, say: Say, s: Server) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    match c {
+        .List(o) => list_phones(say, s.get<FleetView>("/api/cli/fleet")?, o.features)?,
+        .Inspect(o) => show_phone(say, s.phone(o.phone)?)?,
+        .Add(o) => {
+            let _ = s.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: o.serial.clone(), name: o.name.clone() })?
+            say.done("${o.name} is in the fleet.")?
+        },
+        .Rename(o) => {
+            s.patch<PhoneChange>("/api/cli/phones/${s.phone(o.phone)?.serial}", PhoneChange { name: .Some(o.name.clone()) })?
+            say.done("${o.phone} is now called ${o.name}.")?
+        },
+        .Pause(o) => {
+            s.patch<PhoneChange>("/api/cli/phones/${s.phone(o.phone)?.serial}", PhoneChange { paused: .Some(true) })?
+            say.done("${o.phone} will not be lent out.")?
+        },
+        .Resume(o) => {
+            s.patch<PhoneChange>("/api/cli/phones/${s.phone(o.phone)?.serial}", PhoneChange { paused: .Some(false) })?
+            say.done("${o.phone} can be lent out again.")?
+        },
+        .Rm(o) => {
+            s.delete("/api/cli/phones/${s.phone(o.phone)?.serial}")?
+            say.done("${o.phone} is no longer in the fleet.")?
+        },
+        .Screenshot(o) => s.save_screen(say, s.phone(o.phone)?, o.file)?,
+    }
+    0
+}
+
+/// The phone with this name or serial number.
+fn Server.phone(s: Server, key: str) -> PhoneView needs { http.Call, std.sys.Clock } fails { Refused, Unreachable, Stop } {
+    let fleet = s.get<FleetView>("/api/cli/fleet")?
+    let i = fleet.phones.find_index({ p => p.serial == key || p.name == key }) ??
+        fail Stop { code: MISUSED, message: "The fleet has no phone called $key." }
+    fleet.phones[i].clone()
+}
+
+/// Asks for a new picture of a phone's screen and waits for it.
+fn Server.save_screen(s: Server, say: Say, phone: PhoneView, file: str)
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let path = "/api/cli/phones/${phone.serial}/screen"
+    let _ = s.post<Done, Done>(path, Done {})?
+    let give_up = std.sys.Clock.now() + 30_000 * NS_PER_MS
+    while s.phone(phone.serial)?.shot_at == phone.shot_at {
+        if std.sys.Clock.now() > give_up { fail Stop { code: NO_PHONE, message: "${phone.name} did not answer in 30 seconds. It is: ${phone.status}." } }
+        std.sys.Clock.sleep(std.time.millis(ASK_EVERY_MS))
+    }
+    s.download(path, file)?
+    say.done("Saved $file.")?
+}
+
+fn list_phones(say: Say, f: FleetView, features: bool) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let heading: Vec<str> = ["NAME", "STATUS", "MODEL", "ANDROID", "PROCESSOR", "GRAPHICS", "BATTERY", "MACHINE", "SERIAL"]
+    if features { heading.push("FEATURES") }
+    let rows: Vec<Vec<str>> = []
+    for p in f.phones {
+        let battery = match p.battery { .Some(b) => "${b.level}%", .None => "-" }
+        let row: Vec<str> = match p.facts {
+            .Some(x) => [p.name.clone(), p.status.clone(), x.model.clone(), "${x.android} (API ${x.sdk})", std.text.join(x.abis, " "), or_dash(x.gpu), battery, or_dash(p.machine), p.serial.clone()],
+            .None => [p.name.clone(), p.status.clone(), "-", "-", "-", "-", battery, or_dash(p.machine), p.serial.clone()],
+        }
+        if features { row.push(match p.facts { .Some(x) => short_features(x.features), .None => "-" }) }
+        rows.push(row)
+    }
+    if rows.is_empty() { say.line("No phones to borrow yet.")? } else { say.table(heading, rows)? }
+    for n in f.new_phones {
+        say.line("Not in the fleet: ${n.serial} (${or_dash(n.model)}) on ${n.machine}. Add it with `android-fleet phone add ${n.serial} <name>`.")?
+    }
+    for m in f.machines {
+        if m.error.len() > 0 { say.line("${m.name} cannot see its phones: ${m.error}")? }
+        if !m.online { say.line("${m.name} was last heard of ${ago(m.seen_at, f.now)}.")? }
+    }
+}
+
+fn or_dash(text: str) -> str { if text.len() == 0 { "-" } else { text.clone() } }
+
+/// Feature names without the prefix nearly all of them share.
+fn short_features(features: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for f in features { out.push(after(f, "android.hardware.") ?? f.clone()) }
+    std.text.join(out, " ")
+}
+
+fn show_phone(say: Say, p: PhoneView) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let lines: Vec<str> = ["name: ${p.name}", "serial: ${p.serial}", "status: ${p.status}"]
+    if p.trouble.len() > 0 { lines.push("trouble: ${p.trouble}") }
+    if p.loan.len() > 0 { lines.push("loan: ${p.loan}") }
+    lines.push("machine: ${or_dash(p.machine)}")
+    lines.push("kept off the home network: ${if p.isolated { "yes" } else { "no" }}")
+    if p.battery is .Some(b) { lines.push("battery: ${b.level}%, ${b.temp / 10}.${b.temp % 10} C${if b.charging { ", charging" } else { "" }}") }
+    if p.facts is .Some(x) {
+        lines.push("model: ${x.model}")
+        lines.push("android: ${x.android} (API ${x.sdk}), security patch ${x.patch}")
+        lines.push("build: ${x.build}")
+        lines.push("processor: ${std.text.join(x.abis, " ")}")
+        lines.push("graphics: ${or_dash(x.gpu)}")
+        lines.push("screen: ${x.width} x ${x.height}")
+        lines.push("memory: ${x.ram_mb} MB")
+        lines.push("features: ${short_features(x.features)}")
+    }
+    say.line(std.text.join(lines, "\n"))?
+}
+
+fn do_loan(c: LoanCommand, say: Say, s: Server) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    match c {
+        .Create(o) => { return create_loan(say, s, o)? },
+        .List => list_loans(say, s.get<FleetView>("/api/cli/fleet")?)?,
+        .Inspect(o) => show_loan(say, s.loan(o.loan)?, s.get<FleetView>("/api/cli/fleet")?.now)?,
+        .Rm(o) => {
+            s.delete("/api/cli/loans/${file_name(o.loan)}")?
+            say.done("Loan ${o.loan} ended.")?
+        },
+        .Extend(o) => {
+            let more = MoreTime { ms: parse_span(o.limit)?, why: o.why.clone() }
+            let _ = s.post<LoanView, MoreTime>("/api/cli/loans/${file_name(o.loan)}/ask", more)?
+            say.done("Asked the owner. Until they agree, the phone goes back at the usual time.")?
+        },
+        .Install(o) => {
+            if o.apks.is_empty() { fail Stop { code: MISUSED, message: "Name at least one APK." } }
+            for apk in o.apks {
+                let file = s.send_file(o.loan, apk)?
+                let job = s.do_job(o.loan, "Install $file", .Install { file: file.clone() }, INSTALL_MS, false)?
+                if job.exit_code != .Some(0) { fail Stop { code: FAILED, message: "$apk: ${s.why(o.loan, job)?}" } }
+                say.done("Installed ${match job.apk { .Some(a) => a.package.clone(), .None => file.clone() }}.")?
+            }
+        },
+        .Launch(o) => { return launch(say, s, o)? },
+        .Test(o) => {
+            let work: Work = .Test { package: o.package.clone(), runner: given(o.runner), options: o.option.clone() }
+            let job = s.do_job(o.loan, "Run the tests in ${o.package}", work, parse_span(o.timeout)?, false)?
+            let passed = job.exit_code == .Some(0)
+            let words = if job.tests is .Some(t) { tally_words(t, job.error) } else { s.why(o.loan, job)? }
+            say.result(if passed { "OK" } else { "FAIL" }, o.package, words, [])?
+            return if passed { 0 } else { FAILED }
+        },
+        .Shell(o) => {
+            if o.command.is_empty() { fail Stop { code: MISUSED, message: "Give a command after --." } }
+            let script = std.text.join(o.command, " ")
+            let job = s.do_job(o.loan, title_of(script), .Shell { script }, parse_span(o.timeout)?, true)?
+            if job.exit_code is .None { fail Stop { code: FAILED, message: job.error.clone() } }
+            return job.status()
+        },
+        .Screenshot(o) => {
+            let job = s.do_job(o.loan, "Screenshot", .Screenshot, 60_000, false)?
+            if job.exit_code != .Some(0) { fail Stop { code: FAILED, message: s.why(o.loan, job)? } }
+            s.download("/api/cli/loans/${o.loan}/jobs/${job.n}/png", o.file)?
+            say.done("Saved ${o.file}.")?
+        },
+        .Logs(o) => { return s.do_job(o.loan, "Log", .Shell { script: "logcat -d -v threadtime" }, 120_000, true)?.status() },
+        .Push(o) => {
+            let file = s.send_file(o.loan, o.from)?
+            let job = s.do_job(o.loan, "Copy $file to ${o.to}", .Push { file, path: o.to.clone() }, INSTALL_MS, false)?
+            if job.exit_code != .Some(0) { fail Stop { code: FAILED, message: s.why(o.loan, job)? } }
+            say.done("Copied ${o.from} to ${o.to} on the phone.")?
+        },
+        .Pull(o) => {
+            let job = s.do_job(o.loan, "Read ${o.from}", .Shell { script: "cat ${quoted(o.from)}" }, INSTALL_MS, false)?
+            if job.exit_code != .Some(0) { fail Stop { code: FAILED, message: s.why(o.loan, job)? } }
+            s.download("/api/cli/loans/${o.loan}/jobs/${job.n}/out", o.to)?
+            say.done("Copied ${o.from} from the phone to ${o.to}.")?
+        },
+    }
+    0
+}
+
+/// An option's text, or nothing when it was left out.
+fn given(option: Option<str>) -> str { match option { .Some(text) => text.clone(), .None => "" } }
+
+/// A command as the title of its job, cut to a length that fits a list.
+fn title_of(script: str) -> str { script[..script.floor_char_boundary(std.num.min(script.len(), 200))].clone() }
+
+/// What a borrower asks for beyond the kind of phone.
+fn loan_ask(want: Want, owner: str, task: str, limit: Option<str>, why: Option<str>, ttl_ms: u64) -> LoanAsk needs { std.sys.Env } fails { Stop } {
+    let ask_ms: u64 = if limit is .Some(text) { parse_span(text)? } else { 0 }
+    if ask_ms > 0 && why is .None { fail Stop { code: MISUSED, message: "Say why with --why, so that the owner can decide." } }
+    LoanAsk { owner: owner_label(owner), task: task.clone(), want: want.clone(), ttl_ms, ask_ms, why: given(why) }
+}
+
+fn create_loan(say: Say, s: Server, o: CreateLoan) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let want = Want {
+        phone: given(o.phone), model: given(o.model), android: given(o.android), min_sdk: o.min_sdk ?? 0,
+        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(),
+    }
+    let loan = s.post<LoanView, LoanAsk>("/api/cli/loans", loan_ask(want, given(o.owner), given(o.task), o.limit, o.why, SILENT_MAX_MS)?)?
+    if !o.no_wait { loan = s.wait_for_phone(say, loan.id)? }
+    if say.agent {
+        say.line("${loan.id}\t${or_dash(loan.phone)}\t${loan.status}")?
+    } else {
+        say.line("Loan ${loan.id}: ${loan.status}${if loan.phone.len() > 0 { " ${loan.phone}" } else { "" }}. Hand it back with `android-fleet loan rm ${loan.id}`.")?
+    }
+    0
+}
+
+fn launch(say: Say, s: Server, o: LaunchApp) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let script = if o.app.contains("/") {
+        "am start -W -n ${quoted(o.app)}"
+    } else {
+        "am start -W -n \"$$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${quoted(o.app)} | tail -1)\""
+    }
+    let job = s.do_job(o.loan, "Open ${o.app}", .Shell { script }, 60_000, false)?
+    let said = std.text.from_utf8_lossy(s.output(o.loan, job.n, "out")?)
+    if !said.contains("Status: ok") { fail Stop { code: FAILED, message: "${o.app} did not open: ${s.why(o.loan, job)?}" } }
+    say.done("Opened ${o.app}.")?
+    0
+}
+
+fn list_loans(say: Say, f: FleetView) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    if f.loans.is_empty() {
+        say.line("No loans yet.")?
+        return
+    }
+    let rows: Vec<Vec<str>> = []
+    for l in f.loans {
+        rows.push([l.id.clone(), l.status.clone(), or_dash(l.phone), l.owner.clone(), or_dash(l.task), l.wants.clone(), ago(l.created_at, f.now)])
+    }
+    say.table(["LOAN", "STATUS", "PHONE", "BORROWER", "TASK", "WANTS", "ASKED"], rows)?
+}
+
+fn show_loan(say: Say, l: LoanView, now: u64) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let lines: Vec<str> = ["loan: ${l.id}", "status: ${l.status}", "phone: ${or_dash(l.phone)}", "borrower: ${l.owner}", "wants: ${l.wants}"]
+    if l.place > 0 { lines.push("place in line: ${l.place}") }
+    if l.state is .Active && l.due_at > now { lines.push("time left: ${span(l.due_at - now)}") }
+    if l.ask is .Some(a) {
+        lines.push("asked for ${span(a.ms)}: ${match a.state { .Waiting => "waiting for the owner", .Approved => "approved", .Refused => "refused" }}")
+    }
+    for j in l.jobs {
+        let how = match j.state {
+            .Queued => "queued",
+            .Running => "running",
+            .Done => if j.exit_code is .Some(code) { "status $code" } else { j.error.clone() },
+        }
+        lines.push("job ${j.n}: ${j.title}: $how")
+    }
+    say.line(std.text.join(lines, "\n"))?
+}
+
+fn do_run(say: Say, s: Server, o: RunOptions) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    for file in [o.apk.clone(), given(o.test_apk)] {
+        if file.len() > 0 && !std.sys.Fs.exists(file)? { fail Stop { code: MISUSED, message: "There is no file $file." } }
+    }
+    let want = Want {
+        phone: given(o.phone), model: given(o.model), android: given(o.android), min_sdk: o.min_sdk ?? 0,
+        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(),
+    }
+    let task = if o.task is .Some(t) { t.clone() } else { "Test ${base_name(o.apk)}" }
+    let temp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    let plan = Plan {
+        apk: o.apk.clone(), test_apk: given(o.test_apk), runner: given(o.runner), options: o.option.clone(),
+        command: std.text.join(o.command, " "), watch_ms: parse_span(o.watch)?, timeout_ms: parse_span(o.timeout)?,
+        // A killed run must not keep a phone, so it may only be silent for a minute.
+        ask: loan_ask(want, given(o.owner), task, o.limit, o.why, 60_000)?,
+        out: if o.out is .Some(dir) { dir.clone() } else { "$temp/android-fleet/${std.sys.Clock.wall().ns / 1_000_000_000}" },
+    }
+    let fleet = s.get<FleetView>("/api/cli/fleet")?
+    let trials = trials_for(o.count, want, fleet)?
+    plan.run(mut trials, s, say)?
+}

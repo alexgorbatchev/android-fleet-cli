@@ -1,0 +1,76 @@
+set dotenv-load := false
+
+[default]
+[parallel]
+check: fmt-check lint typecheck unused test
+
+# Install locked dependencies and the browser the stories run in
+setup:
+    bun install --frozen-lockfile
+    bun run playwright install chromium
+
+# Build the page that the binary embeds
+build:
+    bun install --frozen-lockfile
+    bun scripts/build.ts
+
+# Run the program that the root recipe built, with a made-up fleet (PORT, default 7800)
+run:
+    bun scripts/demo.ts
+
+# Take the pictures that the README shows
+screenshots *args:
+    bun scripts/screenshots.ts {{ args }}
+
+fmt:
+    bun fmt --no-script --config oxfmt.config.ts .
+
+fmt-check:
+    bun fmt --no-script --config oxfmt.config.ts --check .
+
+lint:
+    bun lint --no-script --config oxlint.config.ts --deny-warnings .
+
+fix:
+    bun lint --no-script --config oxlint.config.ts --fix .
+    just fmt
+
+typecheck:
+    bun check --no-script
+
+unused:
+    bun run --bun ts-unused check tsconfig.json
+
+test: test-unit test-stories
+
+# Test the code outside components, with a 90% coverage gate
+test-unit *args:
+    bun test --coverage {{ args }}
+
+# Run every story in Chromium, with a 90% coverage gate over the components
+test-stories:
+    mkdir -p coverage
+    bun scripts/test-stories.ts
+
+# Run the page's tests when a file they depend on changed since the merge base
+test-affected base="origin/main":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    candidate={{ quote(base) }}
+    if git rev-parse --verify --quiet --end-of-options "$candidate^{commit}" >/dev/null; then
+        base=$(git merge-base -- "$candidate" HEAD)
+        files=$(git diff --name-only --relative "$base" -- .; git ls-files --others --exclude-standard .)
+        if [[ -z $files ]]; then
+            echo 'No page input changed.'
+            exit 0
+        fi
+    fi
+    echo 'Selected every test of the page.'
+    just test
+
+storybook:
+    bun run storybook dev --port 6006
+
+# Remove what can be installed or built again
+clean:
+    rm -rf node_modules dist coverage

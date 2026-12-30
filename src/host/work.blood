@@ -1,0 +1,308 @@
+/// Does the fleet's work on the phones plugged into this machine: the jobs of a loan, and the
+/// errands that keep the server informed.
+namespace fleet
+
+/// Where a loan may put files on a phone. Cleanup removes it.
+pub const PHONE_DIR: str = "/data/local/tmp/android-fleet"
+
+const QUICK_MS: u64 = 15_000
+
+/// What this machine has been told to do and has not finished.
+pub struct Bench {
+    pub jobs: Vec<Taken> = []
+    pub errands: Vec<Errand> = []
+    /// Every job the server has not been told the end of, waiting or not.
+    pub running: Vec<JobRef> = []
+    pub stop: Vec<JobRef> = []
+    /// One of the phones here is on loan.
+    pub busy: bool = false
+}
+
+/// Everything a worker needs. It borrows the lock, so threads can share it.
+pub struct Host {
+    pub bench: view std.sync.Mutex<Bench>
+    pub server: Server
+    pub adb: str
+    pub aapt2: str
+    /// Scratch space for files on their way to a phone and output on its way back.
+    pub dir: str
+    /// Addresses on the home network. A phone that can reach none of them is kept apart from it.
+    pub home: Vec<str>
+}
+
+/// `text` as one word of a shell command.
+pub fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// Marks every process a loan starts, so cleanup can find the ones it left behind.
+fn mark(loan: str) -> str { "ANDROID_FLEET_LOAN=$loan" }
+
+fn as_loan(loan: str, script: str) -> str {
+    "export ${mark(loan)} TMPDIR=$PHONE_DIR; cd $PHONE_DIR; $script"
+}
+
+fn prepare_script() -> str {
+    std.text.join([
+        "input keyevent KEYCODE_WAKEUP",
+        "wm dismiss-keyguard",
+        "svc power stayon true",
+        "logcat -c",
+        "rm -rf $PHONE_DIR",
+        "mkdir -p $PHONE_DIR",
+        "pm list packages -3",
+    ], "; ")
+}
+
+/// Stops what the loan left running. A process keeps the environment it started with, so the mark
+/// also finds children that outlived their shell.
+fn sweep_script(loan: str) -> str {
+    "for p in /proc/[0-9]*; do grep -qs ${mark(loan)} $$p/environ && kill -9 $${p#/proc/}; done; true"
+}
+
+/// What tests commonly change, back to how Android ships it, so every borrower starts the same.
+const DEFAULTS: [str; 10] = [
+    "wm size reset", "wm density reset", "settings put system font_scale 1.0", "cmd uimode night no",
+    "settings put system accelerometer_rotation 1", "settings delete global window_animation_scale",
+    "settings delete global transition_animation_scale", "settings delete global animator_duration_scale",
+    "cmd connectivity airplane-mode disable", "svc wifi enable",
+]
+
+fn reset_script(pushed: Vec<str>) -> str {
+    let steps: Vec<str> = ["rm -rf $PHONE_DIR"]
+    for path in pushed { steps.push("rm -rf ${quoted(path)}") }
+    for step in DEFAULTS { steps.push("$step >/dev/null 2>&1") }
+    for step in ["svc power stayon false", "logcat -c", "input keyevent KEYCODE_HOME", "input keyevent KEYCODE_SLEEP"] {
+        steps.push(step.clone())
+    }
+    steps.push("true")
+    std.text.join(steps, "; ")
+}
+
+/// Says `reached` when the phone can reach any of `home`, by ping or by the web port. It says `apart`
+/// only when the phone is on some network: one that is offline could be put on the home network later.
+fn reach_script(home: Vec<str>) -> str {
+    let tries: Vec<str> = []
+    for a in home { tries.push("reach ${quoted(a)}") }
+    let reach = "reach() { ping -c1 -W2 $$1 >/dev/null 2>&1 || nc -w 2 $$1 443 </dev/null >/dev/null 2>&1; }"
+    "$reach; if ${std.text.join(tries, " || ")}; then echo reached; elif reach 1.1.1.1 || reach 8.8.8.8; then echo apart; else echo offline; fi"
+}
+
+fn on_phone(serial: str, rest: Vec<str>) -> Vec<str> {
+    let args: Vec<str> = ["-s", serial.clone()]
+    for r in rest { args.push(r.clone()) }
+    args
+}
+
+fn Taken.job(t: Taken) -> JobRef { JobRef { loan: t.loan.clone(), n: t.n } }
+
+fn Host.stopping(h: Host, job: JobRef) -> bool { h.bench.with({ mut b => b.stop.contains(job) }) }
+
+fn Host.job_dir(h: Host, job: JobRef) -> str { "${h.dir}/${file_name(job.loan)}-${job.n}" }
+
+/// Runs a short command and returns what it printed. A nonzero exit is a failure.
+fn ask(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { Failed } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = QUICK_MS * NS_PER_MS
+    let out = std.sys.Process.run_status(cmd) catch { e => fail failed_io(e) }
+    if out.status is .Code { code: 0 } { return out.stdout }
+    let said = if out.stderr.trim().len() > 0 { out.stderr } else { out.stdout }
+    let lines = said.trim().lines()
+    fail Failed { message: if lines.is_empty() { "$program gave no reason." } else { lines[lines.len() - 1].clone() } }
+}
+
+fn Host.ask_phone(h: Host, serial: str, script: str) -> str needs { std.sys.Process } fails { Failed } {
+    ask(h.adb, on_phone(serial, ["shell", "-n", script.clone()]))?
+}
+
+fn Host.stream(h: Host, t: Taken, args: Vec<str>, stdout: str) -> Outcome
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    Outcome { exit_code: .Some(h.run_job(t.job(), on_phone(t.serial, args), stdout, t.timeout_ms)?) }
+}
+
+/// Fetches a file the borrower uploaded and returns where it is.
+fn Host.fetch(h: Host, t: Taken, file: str) -> str needs { std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    let name = file_name(file)
+    let local = "${h.job_dir(t.job())}/$name"
+    h.server.download("/api/cli/host/loans/${t.loan}/files/$name", local) catch {
+        Refused { status: _, code: _, message } => fail Failed { message },
+        Unreachable { message } => fail Failed { message },
+        std.sys.IoError { path, kind, .. } => fail Failed { message: "$path: ${kind.message()}" },
+    }
+    local
+}
+
+/// Does one loan job.
+fn Host.do_job(h: Host, t: Taken) -> Outcome needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } {
+    try {
+        match t.work {
+            .Prepare => {
+                let apps = parse_packages(h.ask_phone(t.serial, prepare_script())?)
+                Outcome { exit_code: .Some(0), apps: .Some(apps) }
+            },
+            .Install { file } => h.install(t, h.fetch(t, file)?)?,
+            .Shell { script } => h.stream(t, ["shell", "-n", as_loan(t.loan, script)], "out")?,
+            .Test { package, runner, options } => h.run_tests(t, package, runner, options)?,
+            .Screenshot => h.stream(t, ["shell", "-n", "screencap -p"], "png")?,
+            .Push { file, path } => h.stream(t, ["push", h.fetch(t, file)?, path.clone()], "out")?,
+            .Cleanup => {
+                h.clean(t)?
+                Outcome { exit_code: .Some(0) }
+            },
+        }
+    } catch { Failed { message } => Outcome { error: message } }
+}
+
+/// Installs an APK, unless that would replace an app that was on the phone before the loan.
+fn Host.install(h: Host, t: Taken, local: str) -> Outcome needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    let badging = ask(h.aapt2, ["dump", "badging", local.clone()])?
+    let .Some(apk) = parse_badging(badging) else { fail Failed { message: "This is not an APK that aapt2 can read." } }
+    if (t.baseline ?? []).contains(apk.package) {
+        fail Failed { message: "${apk.package} was on this phone before the loan, so installing over it is refused." }
+    }
+    let out = h.stream(t, ["install", "-r", "-t", "-g", local.clone()], "out")?
+    out.apk = .Some(apk)
+    out
+}
+
+fn Host.run_tests(h: Host, t: Taken, package: str, runner: str, options: Vec<str>) -> Outcome
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    let target = if runner.contains("/") {
+        runner.clone()
+    } else if runner.len() > 0 {
+        "$package/$runner"
+    } else {
+        find_runner(h.ask_phone(t.serial, "pm list instrumentation")?, package) ??
+            fail Failed { message: "$package declares no test runner. Name one with --runner." }
+    }
+    let script: str = "am instrument -w -r"
+    for option in options {
+        let (name, value) = split_option(option)
+        script.push(" -e ${quoted(name)} ${quoted(value)}")
+    }
+    let out = h.stream(t, ["shell", "-n", as_loan(t.loan, "$script ${quoted(target)}")], "out")?
+    if out.exit_code != .Some(0) { return out }
+    let tally = tally_tests(read_lossy("${h.job_dir(t.job())}/out"))
+    let error = if tally.finished { "" } else { "The test run crashed or was refused after ${tally.passed} passed and ${tally.failed} failed." }
+    let code: Option<i64> = if !tally.finished { .None } else if tally.failed > 0 { .Some(1) } else { .Some(0) }
+    Outcome { exit_code: code, error, tests: .Some(tally) }
+}
+
+fn split_option(option: str) -> (str, str) {
+    let at = option.find("=") catch { std.NotFound {} => return (option.clone(), "true") }
+    (option[..at].clone(), option[at + 1..].clone())
+}
+
+/// A file's text, with bytes that are not UTF-8 replaced. A file that cannot be read is empty.
+fn read_lossy(path: str) -> str needs { std.sys.Fs } {
+    std.text.from_utf8_lossy(std.sys.Fs.read(path) catch { _ => return "" })
+}
+
+/// Puts a phone back the way it was before the loan, and checks that it worked.
+fn Host.clean(h: Host, t: Taken) needs { std.sys.Process } fails { Failed } {
+    let _ = h.ask_phone(t.serial, sweep_script(t.loan))?
+    if t.baseline is .Some(kept) {
+        for app in added_apps(h.ask_phone(t.serial, "pm list packages -3")?, kept) {
+            // One app refusing to go must not stop the others, and the check below reports it.
+            let _ = try h.ask_phone(t.serial, "am force-stop ${quoted(app)}; pm uninstall ${quoted(app)}")
+        }
+        let left = added_apps(h.ask_phone(t.serial, "pm list packages -3")?, kept)
+        if !left.is_empty() { fail Failed { message: "${std.text.join(left, ", ")} could not be uninstalled." } }
+    }
+    let _ = h.ask_phone(t.serial, reset_script(t.pushed))?
+}
+
+fn added_apps(listing: str, kept: Vec<str>) -> Vec<str> {
+    parse_packages(listing).filter({ app => !kept.contains(app) })
+}
+
+/// Does one errand and reports what it learned. The server asks again if nothing arrives.
+fn Host.do_errand(h: Host, e: Errand) needs { std.sys.Process, std.sys.Clock, http.Call } {
+    let found = Found {}
+    let nothing = found.clone()
+    match e.chore {
+        .Facts => found.facts = parse_facts(h.ask_phone(e.serial, FACTS_SCRIPT) catch { _ => "" }),
+        .Health => {
+            found.battery = parse_battery(h.ask_phone(e.serial, "dumpsys battery") catch { _ => "" })
+            // Without a home address to try, nothing shows that a phone is kept apart.
+            let said = if h.home.is_empty() { "" } else { h.ask_phone(e.serial, reach_script(h.home)) catch { _ => "" } }
+            found.isolated = .Some(said.trim() == "apart")
+        },
+        .Shot => h.take_shot(e.serial),
+    }
+    if found != nothing {
+        let _: Option<Done> = try h.server.post<Done, Found>("/api/cli/host/phones/${e.serial}", found)
+    }
+}
+
+fn Host.take_shot(h: Host, serial: str) needs { std.sys.Process, std.sys.Clock, http.Call } {
+    let cmd = std.sys.command(h.adb)
+    cmd.args = on_phone(serial, ["exec-out", "screencap -p"])
+    cmd.timeout_ns = QUICK_MS * NS_PER_MS
+    let out = std.sys.run_bytes(cmd, REPLY_MAX) catch { _ => return }
+    if out.stdout.is_empty() { return }
+    let _: Option<http.ClientResponse> = try h.server.send(http.ClientRequest.put("${h.server.url}/api/cli/host/phones/$serial/screen").with_bytes_body(out.stdout))
+}
+
+/// Does one piece of work if there is any. Workers call this in a loop.
+pub fn Host.work_once(h: Host) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.Call } {
+    if h.bench.with({ mut b => next_of(mut b.jobs) }) is .Some(t) {
+        let dir = h.job_dir(t.job())
+        std.sys.Fs.make_dir_all(dir) catch { e => std.sys.Stdio.eprintln("$dir could not be made: ${e.kind.message()}") }
+        h.report(t.job(), h.do_job(t))
+        std.sys.Fs.remove_tree(dir) catch { e => std.sys.Stdio.eprintln("$dir could not be removed: ${e.kind.message()}") }
+        return true
+    }
+    if h.bench.with({ mut b => next_of(mut b.errands) }) is .Some(e) {
+        h.do_errand(e)
+        return true
+    }
+    false
+}
+
+fn next_of<T>(mut list: Vec<T>) -> Option<T> {
+    if list.is_empty() { return .None }
+    .Some(list.remove(0) catch { _ => return .None })
+}
+
+/// Tells the server how a job ended, for as long as it takes the server to hear it.
+fn Host.report(h: Host, job: JobRef, out: Outcome) needs { std.sys.Clock, std.sys.Stdio, http.Call } {
+    let path = "/api/cli/host/loans/${job.loan}/jobs/${job.n}/finish"
+    let told = false
+    while !told {
+        told = true
+        let _ = h.server.post<Done, Outcome>(path, out) catch {
+            Unreachable { .. } => {
+                told = false
+                std.sys.Clock.sleep(std.time.millis(1_000))
+                Done {}
+            },
+            Refused { message, .. } => {
+                std.sys.Stdio.eprintln("The end of job ${job.n} of loan ${job.loan} was refused: $message")
+                Done {}
+            },
+        }
+    }
+    h.bench.with({ mut b =>
+        b.running.retain({ r => r != job })
+        b.stop.retain({ r => r != job })
+    })
+}
+
+/// Tells the server what is plugged in and takes in what it wants done.
+pub fn Host.sync(h: Host) needs { std.sys.Process, std.sys.Clock, http.Call } fails { Refused, Unreachable } {
+    let report = Sync { version: VERSION, running: h.bench.with({ mut b => b.running.clone() }) }
+    match try ask(h.adb, ["devices", "-l"]) {
+        .Ok(text) => report.attached = parse_devices(text),
+        .Err(e) => report.error = e.message.clone(),
+    }
+    let orders = h.server.post<Orders, Sync>("/api/cli/host/sync", report)?
+    h.bench.with({ mut b =>
+        for t in orders.jobs {
+            b.running.push(t.job())
+            b.jobs.push(t.clone())
+        }
+        for e in orders.errands { b.errands.push(e.clone()) }
+        b.stop = orders.stop.clone()
+        b.busy = orders.busy
+    })
+}

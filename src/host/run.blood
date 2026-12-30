@@ -1,0 +1,116 @@
+/// Runs one `adb` command, keeping what it prints and sending it to the server while it runs.
+namespace fleet
+
+/// Output kept per stream. A test that floods the log must not fill anyone's disk.
+const MAX_OUTPUT: u64 = 67_108_864
+
+/// How often a running command checks whether it should stop.
+const POLL_NS: u64 = 200_000_000
+
+const NS_PER_MS: u64 = 1_000_000
+
+/// How often new output is sent.
+const SEND_EVERY_MS: u64 = 700
+
+/// Why something on a phone did not work.
+@derive(Eq, Show)
+pub struct Failed { pub message: str }
+
+fn failed_io(e: std.sys.IoError) -> Failed {
+    Failed { message: "${e.path}: ${e.kind.message()}" }
+}
+
+/// One stream of a job's output: where it is kept here, and how much of it the server has.
+struct Stream {
+    path: str
+    name: str
+    kept: u64 = 0
+    sent: u64 = 0
+}
+
+fn Stream.keep(mut s: Stream, chunk: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if chunk.is_empty() || s.kept >= MAX_OUTPUT { return }
+    let fd = std.sys.Fs.open(s.path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, chunk.view_of())?
+    s.kept += chunk.len()
+}
+
+fn is_timeout(e: std.sys.IoError) -> bool { e.kind is .TimedOut }
+
+/// Sends what the server does not have yet. A lost connection is no trouble: the next call sends it.
+/// Output the server refuses is dropped, because it would refuse it every time.
+fn Host.send_new(h: Host, job: JobRef, mut s: Stream) needs { http.Call, std.sys.Clock, std.sys.Fs } {
+    if s.sent >= s.kept { return }
+    s.sent = h.server.upload(s.path, "/api/cli/host/loans/${job.loan}/jobs/${job.n}/${s.name}", s.sent) catch {
+        Unreachable { .. } => s.sent,
+        Refused { .. } => s.kept,
+        std.sys.IoError { .. } => s.kept,
+    }
+}
+
+/// Runs `adb args…` for `job` and returns its exit code. Its output goes to the server as `stdout`
+/// and `err`, all of it before this returns.
+fn Host.run_job(h: Host, job: JobRef, args: Vec<str>, stdout: str, timeout_ms: u64) -> i64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    let out = Stream { path: "${h.job_dir(job)}/$stdout", name: stdout.clone() }
+    let err = Stream { path: "${h.job_dir(job)}/err", name: "err" }
+    let ended = try h.follow(job, args, mut out, mut err, timeout_ms)
+    // Nobody waits for the output of a job that was given up.
+    while !h.stopping(job) {
+        h.send_new(job, mut out)
+        h.send_new(job, mut err)
+        if out.sent >= out.kept && err.sent >= err.kept { break }
+        std.sys.Clock.sleep(std.time.millis(1_000))
+    }
+    ended?
+}
+
+fn Host.follow(h: Host, job: JobRef, args: Vec<str>, mut out: Stream, mut err: Stream, timeout_ms: u64) -> i64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock, http.Call } fails { Failed } {
+    let cmd = std.sys.command(h.adb)
+    cmd.args = args.clone()
+    let options = std.sys.SpawnOptions.piped()
+    options.stdin = .Null
+    options.own_group = true
+    let child = std.sys.spawn_io(cmd, options) catch { e => fail failed_io(e) }
+    let deadline = std.sys.Clock.now() + timeout_ms * NS_PER_MS
+    let send_at = std.sys.Clock.now() + SEND_EVERY_MS * NS_PER_MS
+    let why: str = ""
+    let out_open = true
+    let err_open = true
+    let chunk = std.bytes.Bytes.new()
+    while out_open || err_open {
+        if h.stopping(job) { why = "It was stopped." }
+        if std.sys.Clock.now() > deadline { why = "It was stopped after ${timeout_ms / 1000} seconds." }
+        if why.len() > 0 { break }
+        try {
+            if out_open {
+                chunk.clear()
+                let n = child.read_stdout_within(mut chunk, if err_open { POLL_NS } else { POLL_NS * 2 })?
+                if n == 0 { out_open = false } else { out.keep(chunk)? }
+            }
+        } catch { e => if !is_timeout(e) { why = "${e.path}: ${e.kind.message()}" } }
+        try {
+            if err_open {
+                chunk.clear()
+                let n = child.read_stderr_within(mut chunk, if out_open { 0 } else { POLL_NS })?
+                if n == 0 { err_open = false } else { err.keep(chunk)? }
+            }
+        } catch { e => if !is_timeout(e) { why = "${e.path}: ${e.kind.message()}" } }
+        if std.sys.Clock.now() >= send_at {
+            h.send_new(job, mut out)
+            h.send_new(job, mut err)
+            send_at = std.sys.Clock.now() + SEND_EVERY_MS * NS_PER_MS
+        }
+    }
+    if why.len() > 0 {
+        child.abort()
+        fail Failed { message: why }
+    }
+    match child.close_exit() catch { e => fail failed_io(e) } {
+        .Code { code } => code.to_i64(),
+        .Signal { number } => 128 + number.to_i64(),
+        .Unknown => fail Failed { message: "${h.adb} ended without an exit code." },
+    }
+}

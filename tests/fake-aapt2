@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for `aapt2 dump badging <file>`: a pretend APK is a text file that already holds the answer.
+grep -q '^package: name=' "$3" || { echo "error: failed to open APK." >&2; exit 1; }
+cat "$3"

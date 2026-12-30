@@ -1,0 +1,274 @@
+/// `android-fleet run`: tries one app on one or more phones. Every phone gets its own loan, so each
+/// starts as soon as it is free, and all are driven in turn from here.
+namespace fleet
+
+/// How often a trial starts over when its phone is unplugged or its machine restarts.
+const TRIES: u64 = 3
+const INSTALL_MS: u64 = 600_000
+
+/// What to do on each phone.
+struct Plan {
+    apk: str
+    test_apk: str = ""
+    runner: str = ""
+    options: Vec<str> = []
+    /// Shell command to run instead of opening the app; empty for none.
+    command: str = ""
+    watch_ms: u64
+    timeout_ms: u64
+    ask: LoanAsk
+    /// Where results go. Each phone gets a directory of its own in here.
+    out: str
+}
+
+@derive(Copy, Eq, Show)
+enum Step { InstallApp, InstallTests, Check, Picture, Log }
+
+/// One phone's turn.
+struct Trial {
+    /// Serial of the phone it is for; empty for any that fits.
+    serial: str = ""
+    id: str = ""
+    at: u64 = 0
+    job: Option<u64> = .None
+    read: Read = Read {}
+    phone: str = ""
+    place: u64 = 0
+    tries: u64 = 1
+    app: Option<Apk> = .None
+    tests: Option<Apk> = .None
+    /// Whether the app passed; `None` until that is known.
+    passed: Option<bool> = .None
+    verdict: str = ""
+    files: Vec<str> = []
+    done: bool = false
+}
+
+fn Plan.steps(p: Plan) -> Vec<Step> {
+    if p.test_apk.len() > 0 { [.InstallApp, .InstallTests, .Check, .Picture, .Log] } else { [.InstallApp, .Check, .Picture, .Log] }
+}
+
+/// Opens an app and checks that it is still running after a while.
+fn open_script(app: Apk, watch_ms: u64) -> str {
+    let component = quoted("${app.package}/${app.activity}")
+    "said=$$(am start -W -n $component 2>&1); echo \"$$said\"; case \"$$said\" in *\"Status: ok\"*) sleep ${watch_ms / 1000}; pidof ${quoted(app.package)} >/dev/null || { echo 'it closed again; the log says why'; exit 1; } ;; *) exit 1 ;; esac"
+}
+
+/// What a step runs on the phone, and for how long it may.
+fn Plan.work(p: Plan, t: Trial, step: Step) -> (str, Work, u64) fails { Stop } {
+    match step {
+        .InstallApp => ("Install ${base_name(p.apk)}", .Install { file: file_name(base_name(p.apk)) }, INSTALL_MS),
+        .InstallTests => ("Install ${base_name(p.test_apk)}", .Install { file: file_name(base_name(p.test_apk)) }, INSTALL_MS),
+        .Check => {
+            if p.test_apk.len() > 0 {
+                let package = match t.tests { .Some(a) => a.package.clone(), .None => "" }
+                return ("Run the tests in $package", .Test { package, runner: p.runner.clone(), options: p.options.clone() }, p.timeout_ms)
+            }
+            if p.command.len() > 0 { return (p.command.clone(), .Shell { script: p.command.clone() }, p.timeout_ms) }
+            let .Some(app) = t.app.clone() else { fail Stop { code: FAILED, message: "The app was not installed." } }
+            if app.activity.len() == 0 {
+                fail Stop { code: MISUSED, message: "${app.package} has no screen to open. Give its tests with --test-apk, or a command after --." }
+            }
+            ("Open ${app.package}", .Shell { script: open_script(app, p.watch_ms) }, p.watch_ms + 120_000)
+        },
+        .Picture => ("Screenshot", .Screenshot, 60_000),
+        .Log => ("Log", .Shell { script: "logcat -d -v threadtime" }, 120_000),
+    }
+}
+
+fn base_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// Moves one trial forward as far as it can go without waiting.
+fn Plan.advance(p: Plan, mut t: Trial, s: Server, say: Say, live: bool)
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    if t.id.len() == 0 {
+        let ask = p.ask.clone()
+        if t.serial.len() > 0 { ask.want.phone = t.serial.clone() }
+        t.id = s.post<LoanView, LoanAsk>("/api/cli/loans", ask)?.id
+        let _ = s.send_file(t.id, p.apk)?
+        if p.test_apk.len() > 0 { let _ = s.send_file(t.id, p.test_apk)? }
+    }
+    let loan = s.loan(t.id)?
+    match loan.state {
+        .Waiting => {
+            if loan.place != t.place {
+                t.place = loan.place
+                say.note("Waiting for ${loan.wants}; number ${loan.place} in line.")
+            }
+            return
+        },
+        .Preparing => return,
+        .Active => {},
+        .Cleaning | .Ended => {
+            if loan.reason != UNPLUGGED { fail Stop { code: NO_PHONE, message: "The loan ended: ${loan.reason}." } }
+            t.start_over(say, "${loan.phone} was unplugged")?
+            return
+        },
+    }
+    if t.phone.len() == 0 {
+        t.phone = loan.phone.clone()
+        say.note("Using ${loan.phone} (loan ${t.id}).")
+    }
+    let steps = p.steps()
+    let .Some(n) = t.job else {
+        if t.at >= steps.len() {
+            s.delete("/api/cli/loans/${t.id}")?
+            t.done = true
+            return
+        }
+        let (title, work, timeout_ms) = p.work(t, steps[t.at])?
+        t.job = .Some(s.add_job(t.id, title, work, timeout_ms)?)
+        t.read = Read {}
+        return
+    }
+    let job = loan.jobs[n].clone()
+    // The raw report of a test run is for programs; people get its summary.
+    if live && steps[t.at] is .Check && p.test_apk.len() == 0 { s.show_output(t.id, n, mut t.read)? }
+    if job.state is .Done {
+        if job.error == JOB_LOST && t.passed is .None {
+            s.delete("/api/cli/loans/${t.id}")?
+            t.start_over(say, "The machine ${job.machine} restarted")?
+            return
+        }
+        p.finish_step(mut t, s, steps[t.at], job)?
+        t.job = .None
+        t.at += 1
+        // Without the app there is nothing more to see.
+        if t.passed == .Some(false) && t.files.is_empty() { t.at = steps.len() }
+    }
+}
+
+/// Goes back in line, unless the verdict is already known or this keeps happening.
+fn Trial.start_over(mut t: Trial, say: Say, why: str) needs { std.sys.Env, std.sys.Stdio } fails { Stop } {
+    if t.tries >= TRIES || t.passed is .Some(_) { fail Stop { code: NO_PHONE, message: "$why, and the test could not finish." } }
+    say.note("$why. Going back in line for another try.")
+    t = Trial { serial: t.serial.clone(), tries: t.tries + 1 }
+}
+
+fn Plan.finish_step(p: Plan, mut t: Trial, s: Server, step: Step, job: Job)
+    needs { http.Call, std.sys.Clock, std.sys.Fs } fails { Refused, Unreachable, std.sys.IoError } {
+    let good = job.exit_code == .Some(0)
+    let dir = "${p.out}/${file_name(t.phone)}"
+    let results = "/api/cli/loans/${t.id}/jobs/${job.n}"
+    match step {
+        .InstallApp | .InstallTests => {
+            if good {
+                if step is .InstallApp { t.app = job.apk.clone() } else { t.tests = job.apk.clone() }
+            } else {
+                t.passed = .Some(false)
+                t.verdict = "${job.title} failed: ${s.why(t.id, job)?}"
+            }
+        },
+        .Check => {
+            t.passed = .Some(good)
+            t.verdict = if job.tests is .Some(tally) {
+                tally_words(tally, job.error)
+            } else if p.command.len() > 0 {
+                if job.exit_code is .Some(code) { "the command ended with status $code" } else { job.error.clone() }
+            } else if good {
+                "the app stayed open for ${span(p.watch_ms)}"
+            } else {
+                "the app did not stay open: ${s.why(t.id, job)?}"
+            }
+            std.sys.Fs.make_dir_all(dir)?
+            let name = if p.test_apk.len() > 0 { "tests.txt" } else { "output.txt" }
+            s.download("$results/out", "$dir/$name")?
+            t.files.push("$dir/$name")
+        },
+        // A missing picture or log does not change what is known about the app.
+        .Picture => if good {
+            s.download("$results/png", "$dir/screen.png")?
+            t.files.push("$dir/screen.png")
+        },
+        .Log => if good {
+            s.download("$results/out", "$dir/logcat.txt")?
+            t.files.push("$dir/logcat.txt")
+        },
+    }
+}
+
+fn tally_words(t: TestTally, error: str) -> str {
+    let words = t.words()
+    if error.len() > 0 { words.push(". $error") }
+    for f in t.failures { words.push("\n  $f") }
+    words
+}
+
+/// Drives every trial to its end and returns the exit status for all of them together.
+fn Plan.run(p: Plan, mut trials: Vec<Trial>, s: Server, say: Say) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let live = trials.len() == 1
+    let status: u8 = 0
+    while trials.any({ t => !t.done }) {
+        for i in 0..trials.len() {
+            if !trials[i].done {
+                let code = p.nudge(mut trials[i], s, say, live)?
+                // A failing app matters more than a phone that could not be used.
+                if code == FAILED || status == 0 { status = code }
+            }
+        }
+        if trials.any({ t => !t.done }) { std.sys.Clock.sleep(std.time.millis(ASK_EVERY_MS)) }
+    }
+    status
+}
+
+/// Advances a trial and reports it once it is over, for better or worse. Returns its exit status,
+/// which is 0 while it is still going.
+fn Plan.nudge(p: Plan, mut t: Trial, s: Server, say: Say, live: bool) -> u8
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let stopped = Stop { code: 0, message: "" }
+    p.advance(mut t, s, say, live) catch {
+        Refused { message, .. } => { stopped = Stop { code: NO_PHONE, message } },
+        Unreachable { message } => { stopped = Stop { code: NO_PHONE, message } },
+        Stop { code, message } => { stopped = Stop { code, message } },
+        std.sys.IoError { path, kind, .. } => { stopped = Stop { code: MISUSED, message: "$path: ${kind.message()}" } },
+    }
+    if stopped.code == 0 && !t.done { return 0 }
+    if stopped.code != 0 {
+        t.done = true
+        // The loan would end on its own soon; this only frees the phone earlier.
+        if t.id.len() > 0 { let _: Option<()> = try s.delete("/api/cli/loans/${t.id}") }
+    }
+    let name = if t.phone.len() > 0 { t.phone.clone() } else if t.serial.len() > 0 { t.serial.clone() } else { "no phone" }
+    let .Some(passed) = t.passed else {
+        say.result(if stopped.code == FAILED { "FAIL" } else { "STOP" }, name, stopped.message, t.files)?
+        return stopped.code
+    }
+    if stopped.code != 0 { say.note("$name: some results are missing. ${stopped.message}") }
+    say.result(if passed { "OK" } else { "FAIL" }, name, t.verdict, t.files)?
+    if passed { 0 } else { FAILED }
+}
+
+fn Say.result(s: Say, mark: str, name: str, text: str, files: Vec<str>) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    s.line(if s.agent { "$mark: $name: $text" } else { "[$mark] $name: $text" })?
+    for f in files { s.line("  $f")? }
+}
+
+/// The trials for `count` phones: one that takes any phone, or one each for the phones that fit.
+fn trials_for(count: str, want: Want, fleet: FleetView) -> Vec<Trial> fails { Stop } {
+    if count == "1" { return [Trial {}] }
+    let fit: Vec<str> = []
+    // Free phones first, so results start coming in early.
+    for ready in [true, false] {
+        for v in fleet.phones {
+            let usable = !v.paused && v.trouble.len() == 0 && v.tone is .Good | .Busy
+            if usable && (v.tone is .Good) == ready && v.as_phone().mismatch(want) is .None { fit.push(v.serial.clone()) }
+        }
+    }
+    let n = if count == "all" { fit.len() } else {
+        std.num.parse_u64(count) catch { _ => fail Stop { code: MISUSED, message: "--phones takes a number or all, not $count." } }
+    }
+    if n == 0 || n > fit.len() {
+        fail Stop { code: NO_PHONE, message: if fit.is_empty() { "No phone that can be lent fits ${want.words()}." } else { "Only ${fit.len()} phones fit ${want.words()}, not $n." } }
+    }
+    let trials: Vec<Trial> = []
+    for i in 0..n { trials.push(Trial { serial: fit[i].clone() }) }
+    trials
+}
+
+fn PhoneView.as_phone(v: PhoneView) -> Phone {
+    Phone { serial: v.serial.clone(), name: v.name.clone(), facts: v.facts.clone(), isolated: v.isolated, added_at: 0 }
+}

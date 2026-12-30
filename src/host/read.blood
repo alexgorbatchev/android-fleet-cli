@@ -1,0 +1,201 @@
+/// Reads what ADB, Android and `aapt2` print. No I/O, so every quirk of their output is tested here.
+namespace fleet
+
+fn after(line: str, prefix: str) -> Option<str> {
+    if line.starts_with(prefix) { .Some(line[prefix.len()..].trim().clone()) } else { .None }
+}
+
+/// The text between the first `open` and the next `close` after it.
+fn between(text: str, open: str, close: str) -> Option<str> {
+    let start = text.find(open) catch { std.NotFound {} => return .None }
+    let from = start + open.len()
+    let end = text.find_from(close, from) catch { std.NotFound {} => return .None }
+    .Some(text[from..end].clone())
+}
+
+fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in line.replace("\t", " ").split(" ") {
+        let w = w.trim()
+        if w.len() > 0 { out.push(w.clone()) }
+    }
+    out
+}
+
+fn number(text: str) -> u64 { std.num.parse_u64(text.trim()) catch { _ => 0 } }
+
+/// `adb devices -l`. A serial has no spaces, but the state `no permissions` does.
+pub fn parse_devices(text: str) -> Vec<Attached> {
+    let out: Vec<Attached> = []
+    for line in text.lines() {
+        let parts = words(line)
+        if parts.len() < 2 || line.starts_with("List of devices") || line.starts_with("*") { continue }
+        // Only phones on a cable: one connected over Wi-Fi is somebody's own, and an emulator is no phone.
+        if parts[0].starts_with("emulator-") || parts[0].contains(":") || parts[0].contains("._adb-tls-") { continue }
+        let link: Link = match parts[1] {
+            "device" => .Online,
+            "unauthorized" | "authorizing" => .Unauthorized,
+            "no" => .NoPermission,
+            _ => .Offline,
+        }
+        let found = Attached { serial: parts[0].clone(), link, model: "", usb: "" }
+        for w in parts {
+            if after(w, "model:") is .Some(m) { found.model = m.replace("_", " ") }
+            if after(w, "usb:") is .Some(port) { found.usb = port }
+        }
+        out.push(found)
+    }
+    out
+}
+
+fn prop(props: Map<str, str>, key: str) -> str { props.lookup(key) ?? "" }
+
+/// Prints everything `parse_facts` needs in one round trip.
+pub const FACTS_SCRIPT: str = "getprop; pm list features; wm size; head -1 /proc/meminfo; dumpsys SurfaceFlinger | grep -m1 '^GLES:'"
+
+/// The output of `FACTS_SCRIPT`, or `None` when the phone is not booted far enough to answer.
+pub fn parse_facts(text: str) -> Option<Facts> {
+    let props: Map<str, str> = Map.new()
+    let features: Vec<str> = []
+    let gpu: str = ""
+    let ram: u64 = 0
+    let width: u64 = 0
+    let height: u64 = 0
+    for raw in text.lines() {
+        let line: str = raw.trim().clone()
+        if line.starts_with("[") {
+            if between(line, "[", "]: [") is .Some(key) {
+                if after(line, "[$key]: [") is .Some(rest) {
+                    props.insert(key, if rest.ends_with("]") { rest[..rest.len() - 1].clone() } else { rest })
+                }
+            }
+        } else if after(line, "feature:") is .Some(f) {
+            // `android.hardware.vulkan.version=4206592` is one feature with a version.
+            let name = f.split("=")[0].clone()
+            if name != "reqGlEsVersion" { features.push(name) }
+        } else if after(line, "Physical size:") is .Some(size) {
+            let sides = size.split("x")
+            if sides.len() == 2 {
+                width = number(sides[0])
+                height = number(sides[1])
+            }
+        } else if after(line, "MemTotal:") is .Some(kb) {
+            ram = number(words(kb)[0]) / 1024
+        } else if after(line, "GLES:") is .Some(gl) {
+            // `GLES: <vendor>, <renderer>, <version>`
+            let parts = gl.split(", ")
+            gpu = if parts.len() > 1 { parts[1].clone() } else { gl }
+        }
+    }
+    let sdk = number(prop(props, "ro.build.version.sdk"))
+    if sdk == 0 || features.is_empty() { return .None }
+    let abis: Vec<str> = []
+    for abi in prop(props, "ro.product.cpu.abilist").split(",") {
+        if abi.len() > 0 { abis.push(abi.clone()) }
+    }
+    features.sort()
+    .Some(Facts {
+        model: prop(props, "ro.product.model"),
+        android: prop(props, "ro.build.version.release"),
+        sdk,
+        abis,
+        gpu,
+        features,
+        width,
+        height,
+        ram_mb: ram,
+        build: prop(props, "ro.build.id"),
+        patch: prop(props, "ro.build.version.security_patch"),
+    })
+}
+
+/// `dumpsys battery`.
+pub fn parse_battery(text: str) -> Option<Battery> {
+    let level: Option<u64> = .None
+    let temp: i64 = 0
+    let charging = false
+    for raw in text.lines() {
+        let line: str = raw.trim().clone()
+        if after(line, "level:") is .Some(v) { level = .Some(number(v)) }
+        if after(line, "temperature:") is .Some(v) { temp = std.num.parse_i64(v) catch { _ => 0 } }
+        if line.ends_with("powered: true") { charging = true }
+    }
+    let .Some(level) = level else { return .None }
+    .Some(Battery { level, temp, charging })
+}
+
+/// `pm list packages`.
+pub fn parse_packages(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        if after(line.trim(), "package:") is .Some(p) { out.push(p) }
+    }
+    out
+}
+
+/// `aapt2 dump badging`.
+pub fn parse_badging(text: str) -> Option<Apk> {
+    let apk = Apk { package: "", activity: "", min_sdk: 0, abis: [] }
+    for line in text.lines() {
+        if line.starts_with("package: ") { apk.package = between(line, "name='", "'") ?? "" }
+        if line.starts_with("minSdkVersion:") || line.starts_with("sdkVersion:") { apk.min_sdk = number(between(line, "'", "'") ?? "") }
+        if line.starts_with("launchable-activity: ") && apk.activity.len() == 0 {
+            apk.activity = between(line, "name='", "'") ?? ""
+        }
+        if line.starts_with("native-code: ") || line.starts_with("alt-native-code: ") {
+            // Quoted names sit at the odd positions once the line is split on quotes.
+            let parts = line.split("'")
+            for i in 0..parts.len() {
+                if i % 2 == 1 { apk.abis.push(parts[i].clone()) }
+            }
+        }
+    }
+    if apk.package.len() == 0 { .None } else { .Some(apk) }
+}
+
+/// The runner `pm list instrumentation` shows for the test app `package`.
+pub fn find_runner(text: str, package: str) -> Option<str> {
+    for line in text.lines() {
+        if after(line.trim(), "instrumentation:$package/") is .Some(rest) {
+            return .Some("$package/${words(rest)[0]}")
+        }
+    }
+    .None
+}
+
+/// The most failures kept, and how much of each.
+const FAILURES_KEPT: u64 = 50
+const FAILURE_LEN: u64 = 300
+
+/// `am instrument -w -r`. It exits 0 whatever happens, so the verdict has to come from what it
+/// printed.
+pub fn tally_tests(text: str) -> TestTally {
+    let t = TestTally {}
+    let class: str = ""
+    let name: str = ""
+    let why: str = ""
+    for raw in text.lines() {
+        let line: str = raw.trim().clone()
+        if after(line, "INSTRUMENTATION_STATUS: class=") is .Some(v) { class = v }
+        if after(line, "INSTRUMENTATION_STATUS: test=") is .Some(v) { name = v }
+        if after(line, "INSTRUMENTATION_STATUS: stack=") is .Some(v) { why = v }
+        if after(line, "INSTRUMENTATION_STATUS_CODE:") is .Some(code) {
+            match code {
+                "0" => t.passed += 1,
+                "-1" | "-2" => {
+                    t.failed += 1
+                    if t.failures.len() < FAILURES_KEPT {
+                        t.failures.push("$class#$name: ${why[..why.floor_char_boundary(std.num.min(why.len(), FAILURE_LEN))]}")
+                    }
+                },
+                "-3" | "-4" => t.skipped += 1,
+                _ => {},
+            }
+            why = ""
+        }
+        if line == "INSTRUMENTATION_CODE: -1" { t.finished = true }
+    }
+    // A crash still prints a final code, next to a message that says why the run stopped.
+    if text.contains("INSTRUMENTATION_RESULT: shortMsg=") || text.contains("INSTRUMENTATION_FAILED") { t.finished = false }
+    t
+}

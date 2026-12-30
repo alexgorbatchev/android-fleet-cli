@@ -1,0 +1,108 @@
+/// Borrowing from the command line: waiting for a phone, and running one thing on it.
+namespace fleet
+
+/// How often a waiting command asks the server for news.
+const ASK_EVERY_MS: i64 = 400
+/// How long the server may be out of reach before a command gives up.
+const PATIENCE_MS: u64 = 45_000
+
+/// How far a job's output has been read.
+@derive(Copy)
+struct Read {
+    out: u64 = 0
+    err: u64 = 0
+}
+
+fn Server.loan(s: Server, id: str) -> LoanView needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    s.get<LoanView>("/api/cli/loans/${file_name(id)}")?
+}
+
+fn Server.add_job(s: Server, id: str, title: str, move work: Work, timeout_ms: u64) -> u64 needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    s.post<JobAdded, JobAsk>("/api/cli/loans/${file_name(id)}/jobs", JobAsk { title: title.clone(), work, timeout_ms })?.n
+}
+
+/// Uploads a file for a loan and returns the name it has there.
+fn Server.send_file(s: Server, id: str, local: str) -> str needs { http.Call, std.sys.Clock, std.sys.Fs } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    if !std.sys.Fs.exists(local)? { fail Stop { code: MISUSED, message: "There is no file $local." } }
+    let parts = local.split("/")
+    let name = file_name(parts[parts.len() - 1])
+    let _ = s.upload(local, "/api/cli/loans/${file_name(id)}/files/$name", 0)?
+    name
+}
+
+/// Writes what a job printed since the last call to this command's own output.
+fn Server.show_output(s: Server, id: str, n: u64, mut read: Read) needs { http.Call, std.sys.Clock, std.sys.Stdio } fails { Refused, Unreachable, std.sys.IoError } {
+    loop {
+        let (bytes, more) = s.fetch("/api/cli/loans/$id/jobs/$n/out", read.out)?
+        std.sys.Stdio.write_out(bytes)?
+        read.out += bytes.len()
+        if !more { break }
+    }
+    loop {
+        let (bytes, more) = s.fetch("/api/cli/loans/$id/jobs/$n/err", read.err)?
+        std.sys.Stdio.write_err_bytes(bytes)?
+        read.err += bytes.len()
+        if !more { break }
+    }
+}
+
+/// Waits until a loan has its phone.
+fn Server.wait_for_phone(s: Server, say: Say, id: str) -> LoanView
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, Stop } {
+    let said: u64 = 0
+    loop {
+        let l = s.loan(id)?
+        match l.state {
+            .Active => return l,
+            .Ended | .Cleaning => fail Stop { code: NO_PHONE, message: "The loan ended: ${l.reason}." },
+            .Waiting => if l.place != said {
+                said = l.place
+                say.note("Waiting for a phone; number ${l.place} in line.")
+            },
+            .Preparing => {},
+        }
+        std.sys.Clock.sleep(std.time.millis(ASK_EVERY_MS))
+    }
+}
+
+/// Runs one job and waits for its end. Its output appears as it comes when `live`.
+fn Server.do_job(s: Server, id: str, title: str, move work: Work, timeout_ms: u64, live: bool) -> Job
+    needs { http.Call, std.sys.Clock, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let n = s.add_job(id, title, work, timeout_ms)?
+    let read = Read {}
+    loop {
+        let loan = s.loan(id)?
+        let job = loan.jobs[n].clone()
+        if live { s.show_output(id, n, mut read)? }
+        if job.state is .Done { return job }
+        if loan.state is .Ended { fail Stop { code: NO_PHONE, message: "The loan ended: ${loan.reason}." } }
+        std.sys.Clock.sleep(std.time.millis(ASK_EVERY_MS))
+    }
+}
+
+/// The exit status a command gets from a job: the job's own, or a failure when it had none.
+fn Job.status(j: Job) -> u8 {
+    match j.exit_code {
+        .Some(code) => if code >= 0 && code < 256 { code.to_u8() } else { FAILED },
+        .None => FAILED,
+    }
+}
+
+/// Everything a job printed on one stream.
+fn Server.output(s: Server, id: str, n: u64, stream: str) -> Vec<u8> needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    let all: Vec<u8> = []
+    loop {
+        let (bytes, more) = s.fetch("/api/cli/loans/$id/jobs/$n/$stream", all.len())?
+        all.append_copy(bytes)
+        if !more { return all }
+    }
+}
+
+/// Why a job failed, from its own words.
+fn Server.why(s: Server, id: str, job: Job) -> str needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    if job.error.len() > 0 { return job.error.clone() }
+    let said = std.text.from_utf8_lossy(s.output(id, job.n, "err")?)
+    if said.trim().len() == 0 { said = std.text.from_utf8_lossy(s.output(id, job.n, "out")?) }
+    let lines = said.trim().lines()
+    if lines.is_empty() { "It ended with status ${job.exit_code ?? -1}." } else { lines[lines.len() - 1].clone() }
+}
