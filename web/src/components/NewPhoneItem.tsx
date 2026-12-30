@@ -16,7 +16,7 @@ export function NewPhoneItem({ phone }: INewPhoneItemProps): ReactElement {
   const [isNaming, setIsNaming] = useState(false);
   const label = phone.model || phone.serial;
   return (
-    <Item variant="outline" size="sm" data-testid="NewPhoneItem">
+    <Item variant="outline" data-testid="NewPhoneItem">
       <ItemMedia variant="icon">
         <SmartphoneIcon aria-hidden="true" />
       </ItemMedia>
@@ -48,9 +48,13 @@ export function NewPhoneItem({ phone }: INewPhoneItemProps): ReactElement {
 function describe({ link, machine }: INewPhone): ReactElement {
   switch (link) {
     case "online":
-      return <>Plugged into {machine} and ready to add.</>;
+      return <>Plugged into the computer {machine} and ready to add.</>;
     case "unauthorized":
-      return <>Plugged into {machine}. Unlock the phone, choose Always allow from this computer, and tap Allow.</>;
+      return (
+        <>
+          Plugged into the computer {machine}. Unlock the phone, choose Always allow from this computer, and tap Allow.
+        </>
+      );
     case "no_permission":
       return (
         <>

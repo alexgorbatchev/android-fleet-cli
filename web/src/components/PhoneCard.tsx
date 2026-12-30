@@ -50,10 +50,13 @@ export function PhoneCard({ phone, loan }: IPhoneCardProps): ReactElement {
               <Text size="sm" tone="muted">
                 {phone.seen_at > 0 ? (
                   <>
-                    Last on {phone.machine}, <RelativeTime value={phone.seen_at} />
+                    Computer: {phone.machine}, last seen{" "}
+                    <span className="whitespace-nowrap">
+                      <RelativeTime value={phone.seen_at} />
+                    </span>
                   </>
                 ) : (
-                  `On ${phone.machine}`
+                  `Computer: ${phone.machine}`
                 )}
               </Text>
             )}

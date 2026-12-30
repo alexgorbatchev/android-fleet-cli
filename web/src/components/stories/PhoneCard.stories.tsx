@@ -20,7 +20,7 @@ export const OnLoan: Story = {
     await expect(canvas.getByRole("region", { name: "pixel-7a" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Show loan: Test the new map screen" })).toBeVisible();
     await expect(canvas.getByText("Pixel 7a, Android 16")).toBeVisible();
-    await expect(canvas.getByText("On workshop")).toBeVisible();
+    await expect(canvas.getByText("Computer: workshop")).toBeVisible();
   },
 };
 
@@ -29,7 +29,7 @@ export const Away: Story = {
     phone: factory_phone({ status: "Not connected", tone: "off", seen_at: Date.now() - 7_200_000, battery: null }),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(/Last on workshop/)).toHaveTextContent("2h ago");
+    await expect(canvas.getByText(/Computer: workshop, last seen/)).toHaveTextContent("2h ago");
   },
 };
 

@@ -40,8 +40,8 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
   const facts = [
     { term: "Borrower", details: loan.owner },
     { term: "Phone", details: loan.phone || "None yet" },
-    { term: "Asked for", details: loan.wants },
-    { term: "Asked", details: <RelativeTime value={loan.created_at} /> },
+    { term: "Needs", details: loan.wants },
+    { term: "Requested", details: <RelativeTime value={loan.created_at} /> },
     loan.granted_at > 0 &&
       loan.ended_at > 0 && { term: "Had it for", details: formatSpan(loan.ended_at - loan.granted_at) },
     loan.state === "active" && { term: "Due back", details: <RelativeTime value={loan.due_at} /> },
@@ -69,7 +69,7 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
           </Stack>
         </ScrollBody>
         {canEnd && (
-          <>
+          <div>
             <Separator />
             <SheetFooter>
               <Button variant="destructive" onClick={() => setIsEnding(true)}>
@@ -77,7 +77,7 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
                 {isWaiting ? "Take out of line" : "End loan"}
               </Button>
             </SheetFooter>
-          </>
+          </div>
         )}
         <ConfirmationDialog
           open={isEnding}
