@@ -62,5 +62,5 @@ test "codes and names are safe to show" {
     assert code_from([0, 1, 2, 3, 27, 28, 29, 255]) == "BCDF-9BCF"
     assert code_err(try clean_name("  ")) == "bad_name"
     assert code_err(try clean_name("a\nb")) == "bad_name"
-    assert clean_name(" devbox ")? == "desk"
+    assert clean_name(" desk ")? == "desk"
 }
