@@ -1,7 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { Alert, AlertDescription, AlertTitle, Stack } from "@alexgorbatchev/shadcn";
 import type { IFleet } from "../types";
-import { Command } from "./Command";
 import { SignInRequest } from "./SignInRequest";
 import { TimeRequest } from "./TimeRequest";
 
@@ -27,8 +26,7 @@ export function Requests({ fleet, code }: IRequestsProps): ReactElement | null {
         <Alert variant="warning">
           <AlertTitle>This sign-in link no longer works</AlertTitle>
           <AlertDescription>
-            It was answered already, or it is too old. Run <Command>android-fleet login</Command> again to get a new
-            one.
+            It was answered already, or it is too old. Run the command that printed it again to get a new one.
           </AlertDescription>
         </Alert>
       )}
