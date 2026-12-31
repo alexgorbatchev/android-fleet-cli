@@ -102,38 +102,41 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
   }
   return (
     <Stack gap="control" data-testid="LiveControls">
-      <ButtonGroup aria-label="Phone controls">
-        {BUTTONS.map(({ label, key, Icon }) => (
-          <Tooltip key={label}>
-            <TooltipTrigger
-              render={
-                <Button variant="outline" size="icon" aria-label={label} onClick={() => act({ kind: "key", key })} />
-              }
-            >
-              <Icon aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>{label}</TooltipContent>
-          </Tooltip>
-        ))}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant={isTyping ? "secondary" : "outline"}
-                size="icon"
-                aria-label={typeLabel}
-                aria-expanded={isTyping}
-                aria-controls={formId}
-                onClick={() => setIsTyping((previous) => !previous)}
-              />
-            }
-          >
-            <KeyboardIcon aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>{typeLabel}</TooltipContent>
-        </Tooltip>
-        <Button onClick={() => setIsFinishing(true)}>Finish</Button>
-      </ButtonGroup>
+      <Stack direction="horizontal" gap="control" role="group" aria-label="Phone controls">
+        <div className="min-w-0 flex-1">
+          <ButtonGroup aria-label="Navigation and typing" layout="equal" size="lg">
+            {BUTTONS.map(({ label, key, Icon }) => (
+              <Tooltip key={label}>
+                <TooltipTrigger
+                  render={<Button variant="outline" aria-label={label} onClick={() => act({ kind: "key", key })} />}
+                >
+                  <Icon aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>{label}</TooltipContent>
+              </Tooltip>
+            ))}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant={isTyping ? "secondary" : "outline"}
+                    aria-label={typeLabel}
+                    aria-expanded={isTyping}
+                    aria-controls={formId}
+                    onClick={() => setIsTyping((previous) => !previous)}
+                  />
+                }
+              >
+                <KeyboardIcon aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>{typeLabel}</TooltipContent>
+            </Tooltip>
+          </ButtonGroup>
+        </div>
+        <Button size="lg" onClick={() => setIsFinishing(true)}>
+          Finish
+        </Button>
+      </Stack>
       <ConfirmationDialog
         open={isFinishing}
         onOpenChange={setIsFinishing}

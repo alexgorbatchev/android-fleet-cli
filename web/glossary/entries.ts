@@ -192,7 +192,7 @@ export const entries: readonly IEntry[] = [
       "Back, Home, Recent, Power, Type and Finish share one row. Type opens the field for sending text. Finish opens the return confirmation.",
     adjustments: [
       ["Labels", "Navigation and typing use icons, and Finish has a text label."],
-      ["Placement", "Below the screen on phones and beside it on wide displays."],
+      ["Placement", "Fills the width below the screen on phones and the side panel on wide displays."],
     ],
     keywords: "navigation back home recent power type keyboard finish give back",
   },

@@ -79,7 +79,7 @@
     "src/components/LiveControls.tsx#if (!loan?.taken)": "39a3f819f5d6"
   },
   "P13": {
-    "src/components/LiveControls.tsx#<ButtonGroup": "dcb8075bea92"
+    "src/components/LiveControls.tsx#<ButtonGroup": "6cbac79fb536"
   },
   "P14": {
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
