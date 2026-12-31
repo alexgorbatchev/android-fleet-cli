@@ -295,7 +295,7 @@ export interface IPlayerEvents {
 export type PlayerFactory = (surface: ISurface, events: IPlayerEvents) => IPlayer;
 
 export interface ILiveVideoSnapshot {
-  state: "connecting" | "showing" | "failed";
+  state: "connecting" | "waiting" | "showing" | "failed";
   /** What keeps the picture away; empty when nothing is known to. */
   message: string;
 }

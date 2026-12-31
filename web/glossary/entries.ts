@@ -197,6 +197,14 @@ export const entries: readonly IEntry[] = [
     keywords: "navigation back home recent power type keyboard finish give back",
   },
   {
+    code: "P14",
+    name: "Waiting for the phone’s screen",
+    description:
+      "Appears if the first picture takes a few seconds. It shows how to wake the screen and offers another connection attempt. The picture appears when the phone sends it.",
+    adjustments: [["Timing", "Shows after five seconds without a picture."]],
+    keywords: "asleep wake power video retry",
+  },
+  {
     code: "L01",
     name: "Loan row",
     description:

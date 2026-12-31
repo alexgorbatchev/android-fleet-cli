@@ -70,14 +70,20 @@ test("asks again when the connection breaks, and after a picture that could not 
 });
 
 test("says why there is no picture, and tries again when asked", async () => {
+  const signals: AbortSignal[] = [];
+  let playerEvents: IPlayerEvents | undefined;
   const notes = ['{"trouble":"No encoder"}', "{}"];
   const video = createLiveVideo({
-    async watch() {
+    async watch(signal) {
+      signals.push(signal);
       const note = new TextEncoder().encode(notes.shift());
       return new ReadableStream({ start: (controller) => controller.enqueue(factory_message(0, note)) });
     },
     page: factory_page(new Set()),
-    createPlayer: () => factory_player([]),
+    createPlayer(_, events) {
+      playerEvents = events;
+      return factory_player([]);
+    },
     slowMs: 10,
   });
   const stop = video.subscribe(fixture_ignore);
@@ -86,7 +92,10 @@ test("says why there is no picture, and tries again when asked", async () => {
   video.restart();
   expect(video.getSnapshot()).toEqual({ state: "connecting", message: "" });
   await Bun.sleep(15);
-  expect(video.getSnapshot().message).toStartWith("The phone's screen may be off.");
+  expect(video.getSnapshot()).toEqual({ state: "waiting", message: "" });
+  expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+  playerEvents?.onShown();
+  expect(video.getSnapshot()).toEqual({ state: "showing", message: "" });
   stop();
 });
 

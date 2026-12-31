@@ -68,6 +68,24 @@ export const InHand: Story = {
   },
 };
 
+export const WaitingForScreen: Story = {
+  args: {
+    canUsePhone: true,
+    video: createLiveVideo({
+      watch: fn(async () => new ReadableStream()),
+      page: document,
+      createPlayer,
+      slowMs: 20,
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Waiting for the phone’s screen")).toBeVisible();
+    await expect(canvas.getByText(/Select Use this phone to wake it remotely/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(await canvas.findByText("Waiting for the phone’s screen")).toBeVisible();
+  },
+};
+
 export const NoPicture: Story = {
   args: {
     video: createLiveVideo({

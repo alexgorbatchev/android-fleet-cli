@@ -57,7 +57,7 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-panel md:flex-row" data-testid="LiveView">
       <div className="min-h-0 min-w-0 flex-1">
-        <LiveScreen name={name} video={video} act={isInHand ? act : undefined} />
+        <LiveScreen name={name} video={video} act={isInHand ? act : undefined} canUsePhone={!loan} />
       </div>
       <div className="shrink-0 md:w-80">
         <Stack gap="panel">

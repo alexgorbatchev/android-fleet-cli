@@ -19,6 +19,7 @@ interface ILiveScreenProps {
   video: ILiveVideo;
   /** Passes on what the owner does; missing while they only watch. */
   act?: Act;
+  canUsePhone?: boolean;
 }
 
 type ScreenEvent = MouseEvent<HTMLCanvasElement>;
@@ -26,11 +27,21 @@ type ScreenEvent = MouseEvent<HTMLCanvasElement>;
 /** How far a wheel moves for one of the phone's steps, in pixels. */
 const WHEEL_STEP = 60;
 const FINGERS = 10;
+const SCREEN_STATUS = {
+  connecting: "Connecting…",
+  waiting: "Waiting for the phone’s screen",
+  failed: "No picture",
+};
 
 /** The phone's live picture. In the owner's hands it takes taps, swipes, the wheel and the keyboard. */
-export function LiveScreen({ name, video, act }: ILiveScreenProps): ReactElement {
+export function LiveScreen({ name, video, act, canUsePhone }: ILiveScreenProps): ReactElement {
   const { show, restart, subscribe, getSnapshot } = video;
   const { state, message } = useSyncExternalStore(subscribe, getSnapshot);
+  const wakeHint = act
+    ? "Press Power in the phone controls to wake the screen."
+    : canUsePhone
+      ? "Select Use this phone to wake it remotely."
+      : "Wake the phone in person to see its screen.";
   const fingers = useRef<number[]>([]);
   const wheel = useRef(0);
 
@@ -110,13 +121,18 @@ export function LiveScreen({ name, video, act }: ILiveScreenProps): ReactElement
         >
           <Stack gap="control" align="center">
             {state === "connecting" && <Spinner aria-hidden="true" />}
-            <Text>{state === "connecting" ? "Connecting…" : "No picture"}</Text>
+            <Text>{SCREEN_STATUS[state]}</Text>
+            {state === "waiting" && (
+              <Text size="sm" tone="muted">
+                The phone may be asleep. {wakeHint}
+              </Text>
+            )}
             {message && (
               <Text size="sm" tone="muted">
                 {message}
               </Text>
             )}
-            {state === "failed" && (
+            {state !== "connecting" && (
               <Button variant="outline" onClick={restart}>
                 <RotateCcwIcon aria-hidden="true" data-icon="inline-start" />
                 Try again

@@ -6,7 +6,7 @@ type Scene = [name: string, open: (page: Page) => Promise<void>];
 
 async function watch(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Watch pixel-7a live" }).click();
-  await page.getByRole("dialog").getByText("Connecting…").waitFor({ state: "detached" });
+  await page.getByTestId("LiveScreen").getByRole("status").waitFor({ state: "detached" });
 }
 
 const SCENES: Scene[] = [
@@ -33,7 +33,10 @@ const SCENES: Scene[] = [
     "loan",
     async (page) => {
       await page.getByRole("tab", { name: "Loans" }).click();
-      await page.getByRole("button", { name: /Test the new map screen/ }).click();
+      await page
+        .getByTestId("LoansPanel")
+        .getByRole("button", { name: /Test the new map screen/ })
+        .click();
       await page.getByRole("button", { name: /output of step 2/ }).click();
       await page.getByLabel("Output", { exact: true }).waitFor();
     },

@@ -72,14 +72,17 @@
     "src/components/PhonesPanel.tsx#<EmptyState": "132fa70f1544"
   },
   "P11": {
-    "src/components/LivePhone.tsx": "f136c3aa7fe1",
-    "src/components/LiveScreen.tsx": "a230556db9e8"
+    "src/components/LivePhone.tsx": "eaa9b6715fc4",
+    "src/components/LiveScreen.tsx": "5ee3f3d4cd9c"
   },
   "P12": {
     "src/components/LiveControls.tsx#if (!loan?.taken)": "3d1534729be5"
   },
   "P13": {
     "src/components/LiveControls.tsx#const BUTTONS": "d6c40985f9be"
+  },
+  "P14": {
+    "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "R01": {
     "src/components/SignInRequest.tsx": "4a98bb964c8b"

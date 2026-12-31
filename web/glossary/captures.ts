@@ -63,7 +63,7 @@ function withFleet(change: Change, text: string) {
 
 async function watch(page: IPlaywrightPage): Promise<void> {
   await click("button", "Watch pixel-7a live")(page);
-  await wholePage(page).getByRole("dialog").getByText("Connecting…").waitFor({ state: "detached" });
+  await wholePage(page).getByTestId("LiveScreen").getByRole("status").waitFor({ state: "detached" });
 }
 
 /** The same with a video that stands still, for a picture. */
@@ -218,6 +218,17 @@ const config: IGlossaryConfig = {
       target: "data-testid=LiveControls",
       spotlight: true,
       prepare: useIt,
+    },
+
+    P14: {
+      source: "src/components/LiveScreen.tsx#const wakeHint",
+      target: "role=dialog",
+      prepare: async (page) => {
+        const whole = wholePage(page);
+        await whole.route("**/api/phones/*/video", async () => undefined);
+        await click("button", "Watch pixel-7a live")(page);
+        await whole.getByText("Waiting for the phone’s screen").waitFor();
+      },
     },
 
     L01: {

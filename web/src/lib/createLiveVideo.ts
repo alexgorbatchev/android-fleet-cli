@@ -12,8 +12,6 @@ import type {
 import { RequestError } from "./RequestError";
 import { createMessageReader } from "./videoUtils";
 
-const SLOW = "The phone's screen may be off. It turns on when you use the phone, and with the power button.";
-
 interface ILiveVideoOptions {
   watch: Watch;
   page: IVisibilitySource;
@@ -84,7 +82,8 @@ export function createLiveVideo({
       return;
     }
     running = round;
-    timer = setTimeout(() => update("connecting", SLOW), slowMs);
+    if (snapshot.state !== "connecting") update("connecting");
+    timer = setTimeout(() => update("waiting"), slowMs);
     const goOn = (message?: string): void => {
       if (round.signal.aborted) return;
       stop();
