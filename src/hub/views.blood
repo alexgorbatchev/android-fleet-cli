@@ -57,6 +57,8 @@ pub struct LoanView {
     pub place: u64
     /// What is being done on the phone right now; empty when nothing is.
     pub doing: str = ""
+    /// The owner has the phone in their own hands.
+    pub taken: bool = false
     pub jobs: Vec<Job>
 }
 
@@ -151,7 +153,7 @@ pub fn Fleet.phone_view(f: Fleet, p: Phone) -> PhoneView {
         .Some(i) => match f.loans[i].state {
             .Preparing => (if p.emulator.len() > 0 { "Starting" } else { "Getting ready" }, .Busy),
             .Cleaning => if p.emulator.len() > 0 { ("Being deleted", .Busy) } else if p.link is .Online { ("Being cleaned", .Busy) } else { ("Needs cleaning when it returns", .Warn) },
-            _ => ("On loan", .Busy),
+            _ => (if f.loans[i].taken_at > 0 { "Used by the owner" } else { "On loan" }, .Busy),
         },
         .None => match p.unready() {
             .None => ("Ready", .Good),
@@ -168,7 +170,7 @@ pub fn Fleet.phone_view(f: Fleet, p: Phone) -> PhoneView {
 
 fn advice(p: Phone) -> str {
     match p.link {
-        .Unauthorized => "Unlock the phone, choose Always allow from this computer, and tap Allow.",
+        .Unauthorized => "Unlock the phone, choose “Always allow from this computer” and tap “Allow”.",
         .NoPermission => "Run `android-fleet host setup` on ${p.machine}, which lets it open the phone's USB connection.",
         _ => if p.trouble.len() > 0 { "${p.trouble}. Check the phone, then plug it in again or resume it." } else { "" },
     }
@@ -208,7 +210,7 @@ pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
     let (status, tone): (str, Tone) = match l.state {
         .Waiting => (if emulated { "Waiting for an emulator" } else { "Waiting for a phone" }, .Off),
         .Preparing => (if emulated { "Starting the emulator" } else { "Getting the phone ready" }, .Busy),
-        .Active => (if emulated { "Using the emulator" } else { "Using the phone" }, .Busy),
+        .Active => (if l.taken_at > 0 { "Used by the owner" } else if emulated { "Using the emulator" } else { "Using the phone" }, .Busy),
         .Cleaning => (if emulated { "Deleting the emulator" } else { "Cleaning the phone" }, .Busy),
         .Ended => (capital(l.reason), if l.reason == RETURNED { .Good } else { .Warn }),
     }
@@ -216,9 +218,9 @@ pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
         id: l.id.clone(), owner: l.owner.clone(), task: l.task.clone(), status, tone, state: l.state,
         phone: if emulated { l.emulator_name.clone() } else { match f.phone_at(l.phone) { .Some(i) => f.phones[i].name.clone(), .None => l.phone.clone() } },
         wants: l.want.words(), reason: l.reason.clone(), ask: l.ask.clone(), created_at: l.created_at, granted_at: l.granted_at,
-        ended_at: l.ended_at, due_at: if l.granted_at > 0 { l.granted_at + l.limit_ms } else { 0 }, place,
+        ended_at: l.ended_at, due_at: if l.granted_at > 0 && l.taken_at == 0 { l.granted_at + l.limit_ms } else { 0 }, place,
         doing: match l.jobs.find_index({ j => j.state is .Running }) { .Some(i) => l.jobs[i].title.clone(), .None => "" },
-        jobs: l.jobs.clone(),
+        taken: l.taken_at > 0 && l.state is .Preparing | .Active, jobs: l.jobs.clone(),
     }
 }
 

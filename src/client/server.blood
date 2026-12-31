@@ -57,6 +57,11 @@ pub fn Server.post<T: std.Json, B: std.Json>(s: Server, path: str, body: B) -> T
     understood<T>(s.send(http.ClientRequest.post("${s.url}$path").with_json(body))?)?
 }
 
+/// Sends bytes and returns the answer.
+pub fn Server.tell<T: std.Json>(s: Server, path: str, move bytes: Vec<u8>) -> T needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
+    understood<T>(s.send(http.ClientRequest.post("${s.url}$path").with_bytes_body(bytes))?)?
+}
+
 pub fn Server.patch<B: std.Json>(s: Server, path: str, body: B) needs { http.Call, std.sys.Clock } fails { Refused, Unreachable } {
     let _ = s.send(http.ClientRequest.patch("${s.url}$path").with_json(body))?
 }

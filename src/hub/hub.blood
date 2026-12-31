@@ -29,6 +29,7 @@ pub struct Hub {
 /// Everything a request handler needs. It borrows the lock, so threads can share it.
 pub struct Broker {
     pub hub: view std.sync.Shared<std.sync.Mutex<Hub>>
+    pub feeds: view std.sync.Shared<std.sync.Mutex<Feeds>>
     pub place: Place
 }
 
@@ -89,7 +90,9 @@ pub fn Broker.save(b: Broker) needs { std.sys.Fs, std.sys.Stdio } {
 
 /// Moves time forward. Called about once a second.
 pub fn Broker.tick(b: Broker, now: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    let watched = b.feed({ mut s => s.watched() })
     let save = b.with({ mut h =>
+        for serial in watched { h.state.fleet.look_at(serial, now) }
         let before = h.state.fleet.loans.clone()
         h.tick(now)
         let due = h.state.fleet.loans != before || now >= h.saved_at + SAVE_EVERY_MS
@@ -100,6 +103,11 @@ pub fn Broker.tick(b: Broker, now: u64) needs { std.sys.Fs, std.sys.Stdio } {
         b.save()
         b.prune()
     }
+}
+
+/// Uses the live pictures.
+pub fn Broker.feed<R>(b: Broker, f: |mut Feeds| -> R from { f }) -> R {
+    b.feeds.with_mutex(f)
 }
 
 /// Moves the fleet's clock forward and asks for the health of phones not heard of for a while.

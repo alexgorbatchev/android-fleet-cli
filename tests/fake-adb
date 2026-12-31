@@ -11,6 +11,7 @@
 #   <serial>/crashes    when present, apps close right after opening
 #   <serial>/on_home_network  when present, the phone can reach the home network
 #   <serial>/offline    when present, the phone is on no network
+#   <serial>/video      the packets scrcpy would send; see fake-screen.ts
 #   <serial>/calls      written here: every command the phone received
 #
 # Shell scripts run for real in `sh`, with Android's own commands replaced by functions and the
@@ -22,6 +23,11 @@ if [ "$1" = devices ]; then
     [ -e "$home/broken" ] && { echo "adb: cannot connect to daemon" >&2; exit 1; }
     echo "List of devices attached"
     cat "$home/devices"
+    exit
+fi
+
+if [ "$1" = forward ]; then
+    cat "$home/forwards" 2>/dev/null
     exit
 fi
 
@@ -48,6 +54,16 @@ emu)
     fi
     echo OK
     ;;
+forward)
+    if [ "$2" = --remove ]; then
+        grep -v " $3 " "$home/forwards" >"$home/forwards.new"
+        mv "$home/forwards.new" "$home/forwards"
+    else
+        port=$(awk 'BEGIN { srand(); print 41000 + int(rand() * 20000) }')
+        echo "$serial tcp:$port $3" >>"$home/forwards"
+        echo "$port" | tee "$phone/port"
+    fi
+    ;;
 exec-out)
     cat "$phone/screen.png"
     ;;
@@ -62,6 +78,7 @@ shell)
     case $1 in
     "dumpsys battery") cat "$phone/battery"; exit ;;
     "screencap -p") cat "$phone/screen.png"; exit ;;
+    CLASSPATH=*) exec bun "$(dirname "$(readlink -f "$0")")/fake-screen.ts" "$(cat "$phone/port")" "$phone" ;;
     esac
     export phone
     printf '%s\n' "$1" | sed "s#$phone_dir#$phone/tmp#g" >"$phone/script.$$"

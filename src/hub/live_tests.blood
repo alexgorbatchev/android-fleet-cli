@@ -1,0 +1,104 @@
+/// Pretend video: packets as scrcpy's phone-side program sends them.
+namespace fleet
+
+fn video(kind: Packet, content: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(match kind { .Size => 0x80, .Settings => 0x40, .Key => 0x20, .Change => 0 })
+    if kind is .Size {
+        for b in [0u64, 0, 0] { out.push_byte(b.to_u8()) }
+        out.push_u32_be(576)
+        out.push_u32_be(1280)
+    } else {
+        for _ in 0u64..7 { out.push_byte(0) }
+        out.push_u32_be(content.len().to_u32())
+        out.push_str(content)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn videos(kinds: Vec<Packet>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for i in 0..kinds.len() { out.push_bytes(video(kinds[i], "p$i")) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// What a page got, in words such as `size settings key:p2 change:p3`.
+fn heard(mut s: Feeds, conn: u64, now: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let got = s.next_for(conn, now, mut out)
+    let words: Vec<str> = []
+    let at: u64 = 0
+    while at < out.len() {
+        let bytes = out.view_of()
+        let end = at + 5 + number_at(bytes, at + 1)
+        if bytes[at] == VIDEO {
+            let .Some((kind, last)) = packet_at(bytes, at + 5) else { return "broken" }
+            if last != end { return "broken" }
+            let name = match kind { .Size => "size", .Settings => "settings", .Key => "key", .Change => "change" }
+            words.push(if kind is .Key | .Change { "$name:${std.text.from_utf8_lossy(bytes[at + 17..end].to_vec())}" } else { name })
+        } else {
+            words.push(std.text.from_utf8_lossy(bytes[at + 5..end].to_vec()))
+        }
+        at = end
+    }
+    if got is .Some(some) && some != !words.is_empty() { return "broken" }
+    if got is .None { "gone" } else { std.text.join(words, " ") }
+}
+
+test "packets are found only when they are whole" {
+    let two = videos([.Size, .Key])
+    assert whole_packets(two) == two.len() && whole_packets(two[..two.len() - 1]) == 12 && whole_packets(two[..5]) == 0
+    assert packet_at(two, 12) == .Some((.Key, two.len()))
+}
+
+test "a page starts at a whole picture, and gets every packet after it once" {
+    let s = Feeds {}
+    assert s.take_in("S1", [], false, 1).stop
+    s.join("S1", 7, 100)
+    assert s.watched() == ["S1"] && s.wanted() == ["S1"]
+    let cue = s.take_in("S1", videos([.Size, .Settings, .Change]), false, 101)
+    assert !cue.stop && cue.fresh && !cue.in_hand
+    assert heard(mut s, 7, 102) == ""
+    assert !s.take_in("S1", videos([.Size, .Settings, .Key, .Change]), false, 103).fresh
+    assert heard(mut s, 7, 104) == "size settings key:p2 change:p3"
+    assert heard(mut s, 7, 105) == "" && s.list[0].packets.is_empty()
+    // A second page asks the phone to start over, which the first one just goes along with.
+    s.join("S1", 8, 200)
+    assert s.take_in("S1", videos([.Change]), false, 201).fresh
+    assert heard(mut s, 7, 202) == "change:p0" && heard(mut s, 8, 202) == ""
+    let _ = s.take_in("S1", videos([.Size, .Settings, .Key]), false, 203)
+    assert heard(mut s, 7, 204) == "size settings key:p2" && heard(mut s, 8, 204) == "size settings key:p2"
+    assert heard(mut s, 7, 204 + STILL_THERE_MS) == "{}" && heard(mut s, 7, 205 + STILL_THERE_MS) == ""
+}
+
+test "a page that falls behind skips ahead, and holds nobody up" {
+    let s = Feeds {}
+    s.join("S1", 7, 1)
+    let _ = s.take_in("S1", videos([.Size, .Settings, .Key]), false, 1)
+    for _ in 1..BEHIND_MAX { let _ = s.take_in("S1", videos([.Change]), false, 1) }
+    assert s.list[0].fresh is false
+    let _ = s.take_in("S1", videos([.Change]), false, 1)
+    assert s.list[0].viewers[0].lost && s.list[0].packets.is_empty()
+    let _ = s.take_in("S1", videos([.Size, .Settings, .Key]), false, 1)
+    assert heard(mut s, 7, 2) == "size settings key:p2"
+}
+
+test "the phone stops when the last page has been closed for a moment, or when it cannot go on" {
+    let s = Feeds {}
+    s.join("S1", 7, 100)
+    s.act("S1", [Gesture { kind: .Down, x: 5, y: 6, w: 576, h: 1280 }])
+    let cue = s.take_in("S1", [], true, 101)
+    assert cue.in_hand && cue.gestures.len() == 1 && cue.gestures[0].x == 5
+    assert s.take_in("S1", [], true, 102).gestures.is_empty()
+    s.leave(7)
+    assert heard(mut s, 7, 103) == "gone" && s.watched().is_empty()
+    assert !s.take_in("S1", [], false, 102 + LINGER_MS).stop
+    assert s.take_in("S1", [], false, 103 + LINGER_MS).stop && s.list.is_empty()
+
+    s.join("S1", 9, 5_000)
+    s.fail_feed("S1", "No encoder")
+    assert s.watched() == ["S1"] && s.wanted().is_empty() && s.take_in("S1", [], false, 5_001).stop
+    assert heard(mut s, 9, 5_002) == "{\"trouble\":\"No encoder\"}" && heard(mut s, 9, 5_003) == ""
+    s.join("S1", 10, 5_004)
+    assert s.wanted() == ["S1"]
+}

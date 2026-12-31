@@ -13,8 +13,8 @@ import {
   Stack,
   Text,
 } from "@alexgorbatchev/shadcn";
-import { shortenFeature } from "../lib/formatUtils";
 import type { IPhone } from "../types";
+import { FeatureTree } from "./FeatureTree";
 import { PhonePicture } from "./PhonePicture";
 import { ScrollBody } from "./ScrollBody";
 
@@ -39,7 +39,6 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
           ["Screen", `${facts.width} × ${facts.height}`],
           ["Memory", `${Math.ceil(facts.ram_mb / 1024)} GB`],
           ["Build", facts.build],
-          ["Features", facts.features.map(shortenFeature).join(", ")],
         ]
       : []),
   ];
@@ -48,7 +47,9 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
       <DialogContent size="wide">
         <DialogHeader>
           <DialogTitle>{phone.name}</DialogTitle>
-          <DialogDescription>What it is and what it can do. Agents ask for phones by this.</DialogDescription>
+          <DialogDescription>
+            What it is and what it can do. An agent can ask for a phone that has what it needs.
+          </DialogDescription>
         </DialogHeader>
         <ScrollBody>
           <Grid columns={{ base: 1, md: 2 }} gap="panel" data-testid="PhoneDetails--body">
@@ -62,7 +63,14 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
                   </DescriptionListItem>
                 ))}
               </DescriptionList>
-              {!facts && <Text tone="muted">The rest is read when the phone comes online.</Text>}
+              {facts ? (
+                <Stack gap="control" render={<section aria-label="Features" />}>
+                  <Text weight="medium">Features</Text>
+                  <FeatureTree key={facts.features.join()} features={facts.features} />
+                </Stack>
+              ) : (
+                <Text tone="muted">The rest is read when the phone comes online.</Text>
+              )}
             </Stack>
           </Grid>
         </ScrollBody>

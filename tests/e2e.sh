@@ -64,8 +64,19 @@ approve() {
 export ANDROID_FLEET_CONFIG_DIR=$work/config
 "$program" login "http://127.0.0.1:$api" --name laptop --no-browser >"$work/login.log" 2>&1 &
 login=$!
+until grep -q '?code=' "$work/login.log"; do sleep 0.1; done
+# A command that is stopped goes on with the same link when it is run again.
+kill $login
+wait $login 2>/dev/null || true
+"$program" login "http://127.0.0.1:$api" --name laptop --no-browser >"$work/login-again.log" 2>&1 &
+login=$!
+until grep -q '?code=' "$work/login-again.log"; do sleep 0.1; done
+[ "$(grep -o 'code=.*' "$work/login.log")" = "$(grep -o 'code=.*' "$work/login-again.log")" ] || fail "a repeated login made a new link"
+kill $login
+wait $login 2>/dev/null || true
 approve
-wait $login || fail "login"
+"$program" login "http://127.0.0.1:$api" --name laptop --no-browser >"$work/login.log" 2>&1 || fail "login"
+[ ! -e "$work/config/waiting-login.json" ] || fail "an answered sign-in was kept"
 AGENT=0 "$program" whoami | grep -q '^laptop on' || fail "whoami"
 [ "$(stat -c %a "$work/config" 2>/dev/null || stat -f %Lp "$work/config")" = 700 ] || fail "the sign-in is readable by others"
 
@@ -140,6 +151,34 @@ cmp "$work/data" "$work/back" || fail "push and pull"
 "$program" loan rm "$loan" >/dev/null
 until_ok listed 'seven.Ready'
 [ "$(cat "$work/S7/packages")" = com.kept ] || fail "the phone was not cleaned"
+
+# The owner watches the phone, takes it from its borrower, uses it and gives it back.
+phone=http://127.0.0.1:$page/api/phones/S7
+mkdir -p "$work/cache/android-fleet/scrcpy"
+touch "$work/cache/android-fleet/scrcpy/scrcpy-server-v5.2"
+{
+    printf '\200\0\0\0\0\0\002\100\0\0\005\0'
+    printf '\100\0\0\0\0\0\0\0\0\0\0\010settings'
+    printf '\040\0\0\0\0\0\0\0\0\0\0\015whole picture'
+} >"$work/S7/video"
+loan=$("$program" loan create --phone seven --task 'Hold it' 2>/dev/null | cut -f1)
+"$program" loan shell "$loan" -- 'sleep 60' >"$work/taken.log" 2>&1 &
+held=$!
+owner -N -o "$work/seen" "$phone/video" 2>/dev/null &
+pids+=($!)
+until_ok grep -aq 'settings.*whole picture' "$work/seen"
+key='{"gestures":[{"kind":"key","key":4}]}'
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-user: owner' -H 'x-android-fleet: 1' -d "$key" "$phone/gestures")
+[ "$code" = 409 ] || fail "the owner's hands on a borrowed phone: $code"
+owner -o /dev/null -X POST "$phone/take-over"
+wait $held && fail "the borrower's work should have been stopped"
+grep -q 'the owner took over the phone' "$work/taken.log" || fail "the borrower was not told why: $(cat "$work/taken.log")"
+owner -o /dev/null -d "$key" "$phone/gestures"
+pressed() { od -An -tx1 -v "$work/S7/control" | tr -d ' \n' | grep -q 0001000000040000000000000000; }
+until_ok pressed
+listed 'seven.Used by the owner' || fail "the phone is not shown as the owner's"
+owner -o /dev/null -X DELETE "http://127.0.0.1:$page/api/loans/$loan"
+until_ok listed 'seven.Ready'
 AGENT=1 "$program" whoami | grep -q '^name=laptop$' || fail "whoami for agents"
 cp "$work/config/credentials.json" "$work/shared.json"
 "$program" logout --local >/dev/null

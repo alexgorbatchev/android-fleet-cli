@@ -8,6 +8,8 @@
         "@alexgorbatchev/shadcn": "github:alexgorbatchev/shadcn#1873c1a6e39f292d0fda86ae3f9bbd2d6fd89e49",
         "@base-ui/react": "1.10.0",
         "@base-ui/utils": "0.6.0",
+        "@headless-tree/core": "1.8.1",
+        "@headless-tree/react": "1.8.1",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cssesc": "3.0.0",
@@ -156,6 +158,10 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.10", "", { "dependencies": { "@floating-ui/dom": "^1.8.1" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-rbjyfi7cBNlrZQ1lV1v1WDz3U8C9licdR8uN0f2c3k3Oe7ows+ZEX8wXeMAeJDPaum007laTEP2P3KesMNOd3Q=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.13", "", {}, "sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg=="],
+
+    "@headless-tree/core": ["@headless-tree/core@1.8.1", "", {}, "sha512-SdHt9wuKpdenb4HT3d07alT3lor/8qStUNnCx1uw9z4ATghfnpC6JkpBeziWWtB7r/d0DC04oVcrVS/aq17h2Q=="],
+
+    "@headless-tree/react": ["@headless-tree/react@1.8.1", "", { "peerDependencies": { "@headless-tree/core": "*", "react": "*", "react-dom": "*" } }, "sha512-ascPdEgb/oDpbPJond1ptBkXQw3BlYtlOR3v+VO2J+YiR+Iqq3evaKJoea7+hFebfjBCoUaCYuKF8z4iA1ONjg=="],
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.14", "", {}, "sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q=="],
 

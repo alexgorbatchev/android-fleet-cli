@@ -40,6 +40,60 @@ pub struct Orders {
     pub errands: Vec<Errand> = []
     /// One of the machine's phones is on loan, so more work may come any moment.
     pub busy: bool = false
+    /// Phones somebody is looking at, whose video is wanted.
+    pub watched: Vec<str> = []
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum GestureKind {
+    @std.Json(rename: "down")
+    Down,
+    @std.Json(rename: "move")
+    Move,
+    @std.Json(rename: "up")
+    Up,
+    @std.Json(rename: "wheel")
+    Wheel,
+    @std.Json(rename: "key")
+    Key,
+    @std.Json(rename: "text")
+    Text,
+}
+
+/// Something the owner did to a phone's picture. The place is in pixels of a picture of `w` by `h`,
+/// because the phone may have been turned since.
+@derive(Eq, Show, std.Json)
+pub struct Gesture {
+    pub kind: GestureKind
+    /// Tells fingers apart.
+    pub finger: u64 = 0
+    pub x: u64 = 0
+    pub y: u64 = 0
+    pub w: u64 = 0
+    pub h: u64 = 0
+    /// How far a wheel was turned, in steps; up is positive.
+    pub steps: i64 = 0
+    /// Android's number for a key, and for the Shift and Control held with it.
+    pub key: u64 = 0
+    pub meta: u64 = 0
+    pub text: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Gestures {
+    pub gestures: Vec<Gesture>
+}
+
+/// What a machine should do about the video it is sending.
+@derive(Eq, Show, std.Json)
+pub struct Cue {
+    /// Nobody is looking any more.
+    pub stop: bool = false
+    /// Start over with a whole picture.
+    pub fresh: bool = false
+    /// The owner is using the phone, so gestures may come any moment.
+    pub in_hand: bool = false
+    pub gestures: Vec<Gesture> = []
 }
 
 /// What an errand found out.
@@ -48,6 +102,8 @@ pub struct Found {
     pub facts: Option<Facts> = .None
     pub battery: Option<Battery> = .None
     pub isolated: Option<bool> = .None
+    /// Why there is no video of it; empty when nothing went wrong.
+    pub no_video: str = ""
 }
 
 @derive(Eq, Show, std.Json)

@@ -74,6 +74,6 @@ export const Details: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Actions for pixel-7a" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Details" }));
-    await waitFor(() => expect(screen.getByText("nfc, camera, webview")).toBeVisible());
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: "nfc" })).toBeVisible());
   },
 };

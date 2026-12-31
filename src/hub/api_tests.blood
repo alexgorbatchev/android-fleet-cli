@@ -13,10 +13,12 @@ test "a machine signs in, is let in from the page, and signs out" {
         let home = tmp.path()
         let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
         defer std.sync.Shared.release_mutex(move hub)
-        let b = Broker { hub, place: place_in(home) }
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
+        let b = Broker { hub, feeds, place: place_in(home) }
         let nobody = Server { url: "http://hub.test", token: "" }
         let api = hub.share()
-        let started = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+        let started = provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
             assert refusal(nobody, .Get, "/api/cli/me", "") == "signed_out"
             assert refusal(nobody, .Get, "/api/cli/nothing", "") != ""
             assert refusal(nobody, .Post, "/api/cli/sign-in", "{\"name\":\"\"}") == "bad_name"
@@ -25,18 +27,18 @@ test "a machine signs in, is let in from the page, and signs out" {
         }
         assert started.url == "http://hub.test/?code=${started.code}"
         let api = hub.share()
-        let answer = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+        let answer = provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
             nobody.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() })?
         }
         assert !answer.approved && answer.token == ""
         let pages = hub.share()
-        provide { Page(move pages, b.place.clone()) } {
+        provide { Page(move pages, feeds.share(), b.place.clone()) } {
             assert body_of(page(.Get, "/api/fleet")).contains(started.code)
             assert page(.Post, "/api/sign-ins/${started.code}", "{\"approve\":true}").status == 200
             assert page(.Post, "/api/sign-ins/${started.code}", "{\"approve\":true}").status == 404
         }
         let api = hub.share()
-        let me = provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+        let me = provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
             let let_in = nobody.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() })?
             assert let_in.approved && let_in.name == "desk"
             assert refusal(nobody, .Post, "/api/cli/sign-in/check", "{\"device\":\"${started.device}\"}") == "sign_in_expired"
@@ -46,7 +48,7 @@ test "a machine signs in, is let in from the page, and signs out" {
         }
         assert !std.sys.Fs.read_text("$home/state.json")?.contains(me.token)
         let api = hub.share()
-        provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
             me.delete("/api/cli/me")?
             assert refusal(me, .Get, "/api/cli/me", "") == "signed_out"
         }
@@ -60,9 +62,11 @@ test "the page needs the proxy's sign-in, and changes need the page" {
         let home = tmp.path()
         let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
         defer std.sync.Shared.release_mutex(move hub)
-        let b = Broker { hub, place: place_in(home) }
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
+        let b = Broker { hub, feeds, place: place_in(home) }
         let pages = hub.share()
-        provide { Page(move pages, b.place.clone()) } {
+        provide { Page(move pages, feeds.share(), b.place.clone()) } {
             assert http.call(.Get, "/health").status == 200
             assert http.call(.Get, "/").status == 401
             assert http.call(.Get, "/api/fleet", "x-forwarded-user: \r\n").status == 401
@@ -78,7 +82,7 @@ test "the page needs the proxy's sign-in, and changes need the page" {
             let view = std.json.decode<PageView>(body_of(page(.Get, "/api/fleet")))?
             assert view.access.len() == 1 && view.access[0].key && view.access[0].outside
             let api = hub.share()
-            provide { Api(move api, b.place.clone()), http.Call.Loopback } {
+            provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
                 let ci = Server { url: "http://hub.test", token: made.token.clone() }
                 assert ci.get<Me>("/api/cli/me")?.outside
                 assert refusal(ci, .Post, "/api/cli/host/sync", "{\"version\":\"1\"}") == "not_a_host"
@@ -98,9 +102,11 @@ test "the owner manages phones and answers requests for more time" {
         let home = tmp.path()
         let hub = std.sync.Shared.new_mutex(Hub.load(home)?)
         defer std.sync.Shared.release_mutex(move hub)
-        let b = Broker { hub, place: place_in(home) }
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
+        let b = Broker { hub, feeds, place: place_in(home) }
         let pages = hub.share()
-        provide { Page(move pages, b.place.clone()) } {
+        provide { Page(move pages, feeds.share(), b.place.clone()) } {
             assert page(.Post, "/api/phones", "{\"serial\":\"S1\",\"name\":\"one\"}").status == 200
             assert page(.Post, "/api/phones", "{\"serial\":\"S2\",\"name\":\"one\"}").status == 409
             assert page(.Patch, "/api/phones/S1", "{\"name\":\"first\",\"paused\":true}").status == 200

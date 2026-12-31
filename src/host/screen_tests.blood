@@ -1,0 +1,103 @@
+/// A machine showing a pretend phone, through the server, to a pretend page.
+namespace fleet
+
+fn hex(bytes: Vec<u8>) -> str { std.enc.hex_str(bytes) }
+
+test "gestures are written the way the program on the phone reads them" {
+    let at = Gesture { kind: .Down, finger: 1, x: 100, y: 200, w: 576, h: 1280 }
+    let place = "00000064000000c802400500"
+    assert hex(at.message()) == "02000000000000000001${place}ffff0000000000000000"
+    assert hex(Gesture { kind: .Move, ..at.clone() }.message()) == "02020000000000000001${place}ffff0000000000000000"
+    assert hex(Gesture { kind: .Up, ..at.clone() }.message()) == "02010000000000000001${place}00000000000000000000"
+    assert hex(Gesture { kind: .Wheel, steps: -1, ..at.clone() }.message()) == "03${place}0000f80000000000"
+    assert hex(Gesture { kind: .Wheel, steps: 40, ..at.clone() }.message()) == "03${place}00007fff00000000"
+    assert hex(Gesture { kind: .Key, key: 4, meta: 1 }.message()) == "00000000000400000000000000010001000000040000000000000001"
+    assert hex(Gesture { kind: .Text, text: "Hi" }.message()) == "01000000024869"
+    assert hex(Gesture { kind: .Text, text: "é" }.message()) == "0900000000000000000100000002c3a9"
+}
+
+fn fake_screen(home: str, serial: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.write("$home/$serial/video", videos([.Size, .Settings, .Key, .Change]))?
+    std.sys.Fs.make_dir_all("$home/scrcpy")?
+    write("$home/scrcpy/scrcpy-server-v$SCRCPY", "a program for the phone")
+}
+
+/// What the page on connection `conn` hears next, within ten seconds.
+fn Broker.wait_for(b: Broker, conn: u64) -> str needs { std.sys.Clock } {
+    for _ in 0u64..500 {
+        let got = b.feed({ mut s => heard(mut s, conn, 1) })
+        if got.len() > 0 { return got }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    "nothing"
+}
+
+test "a phone is shown while somebody looks, does what the owner does, and is left as it was" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        fake_screen(home, "S7")?
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = Host { scrcpy_dir: "$home/scrcpy", ..fake_host(bench, home) }
+        let b = Broker { hub, feeds, place: place_in("$home/state") }
+        let api = hub.share()
+        provide { Bell.None, Api(move api, feeds.share(), b.place.clone()), http.Call.Loopback } {
+            let _ = as_user("laptop").post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            assert !h.show_once()
+            // An earlier run was ended before it could tidy up.
+            write("$home/forwards", "S7 tcp:40999 localabstract:scrcpy_$SOCKET\nS7 tcp:1 localabstract:other\n")
+            b.feed({ mut s => s.join("S7", 9, now_ms()) })
+            h.sync()?
+            assert h.bench.with({ mut w => w.busy && w.watched == ["S7"] })
+            let taken = b.with({ mut f => try f.state.fleet.take_over("seven", "o1", now_ms()) })
+            assert taken is .Ok(_)
+            scope {
+                let worker = fork {
+                    let api = hub.share()
+                    provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } { h.show_once() }
+                }
+                assert b.wait_for(9) == "size settings key:p2 change:p3"
+                // Somebody who comes later makes the phone start over.
+                b.feed({ mut s => s.join("S7", 8, now_ms()) })
+                assert b.wait_for(8) == "size settings key:p2 change:p3"
+                b.feed({ mut s => s.leave(8) })
+                b.feed({ mut s => s.act("S7", [Gesture { kind: .Key, key: 4 }]) })
+                for _ in 0u64..500 {
+                    if hex(std.sys.Fs.read("$home/S7/control") catch { _ => [] }).ends_with("0001000000040000000000000000") { break }
+                    std.sys.Clock.sleep(std.time.millis(20))
+                }
+                // Going away for long enough to be missed.
+                b.feed({ mut s =>
+                    s.leave(9)
+                    s.list[0].watched_at = 0
+                })
+                assert worker.join_ok()
+            }
+            let control = hex(std.sys.Fs.read("$home/S7/control")?)
+            assert control.starts_with("11") && control.ends_with("0001000000040000000000000000")
+            assert read_lossy("$home/forwards") == "S7 tcp:1 localabstract:other\n"
+            assert h.bench.with({ mut w => w.showing.is_empty() && w.watched.is_empty() })
+
+            write("$home/S7/no-encoder", "")
+            b.feed({ mut s => s.join("S7", 10, now_ms()) })
+            h.sync()?
+            scope {
+                let worker = fork {
+                    let api = hub.share()
+                    provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } { h.show_once() }
+                }
+                assert worker.join_ok()
+            }
+            assert b.wait_for(10) == "{\"trouble\":\"The phone could not send its picture: Could not create a video encoder\"}"
+            h.sync()?
+            assert h.bench.with({ mut w => w.watched.is_empty() })
+        }
+    }
+}

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import { PhoneCard } from "../PhoneCard";
 import { factory_loan, factory_phone, fixture_api } from "./fixtures";
 import { withApi } from "./helpers";
@@ -21,6 +21,19 @@ export const OnLoan: Story = {
     await expect(canvas.getByRole("button", { name: "Show loan: Test the new map screen" })).toBeVisible();
     await expect(canvas.getByText("Pixel 7a, Android 16")).toBeVisible();
     await expect(canvas.getByText("Computer: workshop")).toBeVisible();
+  },
+};
+
+export const Live: Story = {
+  args: { phone: factory_phone() },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Watch pixel-7a live" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Use this phone" })).toBeVisible());
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for pixel-7a" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Watch live" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "pixel-7a" })).toBeVisible());
   },
 };
 
@@ -46,6 +59,7 @@ export const Away: Story = {
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/Computer: workshop\. Phone last seen/)).toHaveTextContent("2h ago");
+    await expect(canvas.queryByRole("button", { name: /live/ })).toBeNull();
   },
 };
 

@@ -12,6 +12,9 @@ pub struct Saved {
 
 const LOGIN_FILE: str = "credentials.json"
 const HOST_FILE: str = "host.json"
+/// Sign-ins that wait for the owner, one for borrowing and one for offering phones.
+const WAITING_LOGIN_FILE: str = "waiting-login.json"
+const WAITING_HOST_FILE: str = "waiting-host.json"
 const EMULATORS_FILE: str = "emulators.json"
 
 /// How many emulators this machine runs at once, as `host setup` was told.

@@ -13,6 +13,9 @@ test("asks for each change the way the server expects it", async () => {
   await api.pausePhone("S1", true);
   await api.takePicture("S1");
   await api.removePhone("S1");
+  await api.takeOver("S1");
+  await api.sendGestures("S1", [{ kind: "key", key: 4 }]);
+  await api.watchPhone("S1", new AbortController().signal);
   await api.endLoan("l1");
   await api.answerLoan("l1", true);
   await api.answerSignIn("AB-CD", true, false);
@@ -26,6 +29,9 @@ test("asks for each change the way the server expects it", async () => {
     'PATCH /api/phones/S1 {"paused":true}',
     "POST /api/phones/S1/screen",
     "DELETE /api/phones/S1",
+    "POST /api/phones/S1/take-over",
+    'POST /api/phones/S1/gestures {"gestures":[{"kind":"key","key":4}]}',
+    "GET /api/phones/S1/video",
     "DELETE /api/loans/l1",
     'POST /api/loans/l1/answer {"approve":true}',
     'POST /api/sign-ins/AB-CD {"approve":true,"outside":false}',
@@ -49,6 +55,13 @@ test("words every failure for the reader", async () => {
   expect(broken.loadFleet()).rejects.toEqual(new RequestError("The server answered with an error (502)."));
   const offline = createFleetApi(() => Promise.reject(new TypeError("fetch failed")));
   expect(offline.loadFleet()).rejects.toEqual(new RequestError("The server is not responding."));
+});
+
+test("needs a picture to watch", () => {
+  const api = factory_api(() => new Response(null));
+  expect(api.watchPhone("S1", new AbortController().signal)).rejects.toEqual(
+    new RequestError("The server sent no picture."),
+  );
 });
 
 test("says when the sign-in expired", async () => {

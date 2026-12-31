@@ -6,6 +6,8 @@
     "@alexgorbatchev/shadcn": "github:alexgorbatchev/shadcn#1873c1a6e39f292d0fda86ae3f9bbd2d6fd89e49",
     "@base-ui/react": "1.10.0",
     "@base-ui/utils": "0.6.0",
+    "@headless-tree/core": "1.8.1",
+    "@headless-tree/react": "1.8.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cssesc": "3.0.0",

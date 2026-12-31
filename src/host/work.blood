@@ -16,6 +16,9 @@ pub struct Bench {
     pub stop: Vec<JobRef> = []
     /// One of the phones here is on loan.
     pub busy: bool = false
+    /// Phones somebody wants to see, and the ones being shown.
+    pub watched: Vec<str> = []
+    pub showing: Vec<str> = []
     /// Phones whose facts could not be read, so that each is mentioned once.
     pub unread: Vec<str> = []
 }
@@ -31,6 +34,8 @@ pub struct Host {
     /// Addresses on the home network. A phone that can reach none of them is kept apart from it.
     pub home: Vec<str>
     pub emulators: Emulators = Emulators {}
+    /// Where scrcpy's phone-side program is kept.
+    pub scrcpy_dir: str = ""
     /// How long a newly booted emulator is left alone before its state is saved.
     pub settle_ms: u64 = SETTLE_MS
 }
@@ -331,6 +336,7 @@ pub fn Host.sync(h: Host) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, ht
         }
         for e in orders.errands { b.errands.push(e.clone()) }
         b.stop = orders.stop.clone()
-        b.busy = orders.busy
+        b.busy = orders.busy || !orders.watched.is_empty()
+        b.watched = orders.watched.clone()
     })
 }

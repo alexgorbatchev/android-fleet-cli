@@ -25,6 +25,8 @@ Development requires the Blood version in `package.blood`, Clang 16 or newer, Bu
 ## Contracts
 
 - **Phones that are not in the fleet**: The service may list them but never changes them. It offers only phones on a USB cable.
+- **Live video**: `src/host/screen.blood` runs a pinned scrcpy server on the phone and posts its packets; `src/hub/live.blood` passes them to pages and gestures back. Its lock is separate from the fleet's, so video never delays a loan. To move to another scrcpy version, change its number, checksum and message formats together and try it on a real phone.
+- **The owner's hands**: Gestures reach a phone only while the owner has taken it over. A taken loan counts as ended for its borrower.
 - **Clean returns**: Remove only what a loan added. A phone whose cleanup failed is never lent.
 - **Cloud agents**: Give a borrower marked `outside` only phones whose own check said `apart`. An unknown answer counts as "not apart".
 - **Two ports**: The page port trusts `X-Forwarded-User` and must never serve a request without it, except `/health`. The API port must never serve the page or its API.
@@ -36,7 +38,7 @@ Development requires the Blood version in `package.blood`, Clang 16 or newer, Bu
 - **Owner's packages**: Pin `@alexgorbatchev/*`, `ts-unused` and `cli_command_kit` to full commit SHAs.
 - **Skill and README**: Update `skills/android-fleet/SKILL.md` (with `last_modified`) and `README.md` in the same change as any command, option, default, environment variable, exit status or output change.
 - **Emulators**: One exists only for the loan that asked for it. A request never gets an emulator unless it names one, and an emulator never counts as a phone that fits. Loans start read-only copies of the saved state, so nothing a borrower changes reaches the next one.
-- **Tests**: Use `tests/fake-adb` and `tests/fake-emulator`. Never run a test against a phone, a real emulator, the user's `adb` server or their service manager.
+- **Tests**: Use `tests/fake-adb`, `tests/fake-emulator` and `tests/fake-screen.ts`. Never run a test against a phone, a real emulator, the user's `adb` server or their service manager.
 - **Public repository**: Keep private host names, addresses, serial numbers and account details out of commits and tracked files.
 
 ## Releases

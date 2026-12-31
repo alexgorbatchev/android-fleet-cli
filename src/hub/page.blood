@@ -2,7 +2,7 @@
 /// people in and says who they are in `X-Forwarded-User`.
 namespace fleet
 
-const PAGE_ROUTES: [str; 19] = [
+const PAGE_ROUTES: [str; 22] = [
     "GET /health",
     "GET /",
     "GET /assets/{name}",
@@ -12,6 +12,9 @@ const PAGE_ROUTES: [str; 19] = [
     "DELETE /api/phones/{serial}",
     "POST /api/phones/{serial}/screen",
     "GET /api/phones/{serial}/screen",
+    "GET /api/phones/{serial}/video",
+    "POST /api/phones/{serial}/take-over",
+    "POST /api/phones/{serial}/gestures",
     "GET /api/loans/{id}",
     "DELETE /api/loans/{id}",
     "POST /api/loans/{id}/answer",
@@ -24,6 +27,9 @@ const PAGE_ROUTES: [str; 19] = [
     "GET /robots.txt",
 ]
 
+/// The page's request for a phone's live picture.
+const VIDEO_ROUTE: str = "GET /api/phones/{serial}/video"
+
 /// A file of the web app, built into the program.
 pub struct Asset {
     pub name: str
@@ -35,11 +41,11 @@ pub struct Asset {
 /// A page may only load what this server sends, and no other site may frame it or post to it.
 const PAGE_POLICY: str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-pub layer Page(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, place: Place): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Page(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, move feeds: std.sync.Shared<std.sync.Mutex<Feeds>>, place: Place): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut r: http.RouterBuilder) fails { http.RouteConflict } { add_routes(mut r, PAGE_ROUTES)? }
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(answer) { return answer.into_json_error() }
-        Broker { hub, place: place.clone() }.answer_page(req) catch {
+        Broker { hub, feeds, place: place.clone() }.answer_page(req) catch {
             Refused { status, code, message } => http.Response.error_json(status, code, message),
             http.Answered { answer } => answer.into_json_error(),
             std.sys.IoError { .. } => http.Response.error_json(500, "disk", "The server could not use its storage."),
@@ -73,6 +79,22 @@ fn Broker.answer_page(b: Broker, req: http.Request) -> http.Response
             return if steps is .Some(found) { unless_known(req, found) } else { fail refused(404, "no_loan", "There is no loan $key.") }
         },
         "GET /api/phones/{serial}/screen" => { return picture(b.screen_path(b.serial_of(key)?))? },
+        // `Screens` turns this answer into the video of the phone it names.
+        "GET /api/phones/{serial}/video" => {
+            return http.Response.text(200, b.serial_of(key)?).with_header("cache-control", "no-store")
+        },
+        "POST /api/phones/{serial}/take-over" => {
+            let id = new_id()?
+            b.change({ mut h => try h.state.fleet.take_over(key, id, now) })?
+        },
+        "POST /api/phones/{serial}/gestures" => {
+            let serial = b.serial_of(key)?
+            if !b.with({ mut h => h.state.fleet.in_hand(serial) }) { fail refused(409, "not_yours", "Take over the phone before you use it.") }
+            let done = req.json<Gestures>()?
+            for g in done.gestures { check_gesture(g)? }
+            b.feed({ mut s => s.act(serial, done.gestures) })
+            return ok(Done {})
+        },
         "GET /api/loans/{id}/jobs/{n}/{stream}" => {
             let stream = known_stream(text_param(req, 2))?
             let path = b.output_path(key, whole_number(text_param(req, 1))?, stream)
@@ -81,7 +103,7 @@ fn Broker.answer_page(b: Broker, req: http.Request) -> http.Response
             let from = if tail > 0 { tail_start(path, tail)? } else { query_number(req, "from")? }
             return piece(path, from)?.with_header("content-security-policy", "sandbox").with_header("x-start", "$from")
         },
-        "DELETE /api/loans/{id}" => b.change({ mut h => try h.state.fleet.end_loan(key, "ended by the owner", now) })?,
+        "DELETE /api/loans/{id}" => b.change({ mut h => try h.state.fleet.end_by_owner(key, now) })?,
         "POST /api/loans/{id}/answer" => {
             let answer = req.json<Decision>()?
             b.change({ mut h => try h.state.fleet.answer_ask(key, answer.approve) })?
@@ -143,4 +165,13 @@ fn asset(name: str) -> http.Response fails { Refused } {
         }
     }
     fail refused(404, "not_found", "There is no $name here.")
+}
+
+/// The most text one gesture may type.
+const TEXT_MAX: u64 = 10_000
+
+/// Refuses what no page would send, so that the phone's side only gets sensible numbers.
+fn check_gesture(g: Gesture) fails { Refused } {
+    let fits = g.finger < 10 && g.w <= 10_000 && g.h <= 10_000 && g.x <= g.w && g.y <= g.h && g.key < 1_000 && g.meta < 0x1_0000_0000 && g.steps >= -100 && g.steps <= 100
+    if !fits || g.text.len() > TEXT_MAX { fail refused(400, "bad_gesture", "That is not something to do to a phone.") }
 }

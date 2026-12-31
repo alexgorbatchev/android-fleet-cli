@@ -45,7 +45,7 @@ test "a loan walks from request to a cleaned phone" {
     assert t.n == n && t.serial == "S2" && t.baseline == .Some(["com.kept"])
     assert f.take("box", 13) is .None
     f.finish("a", n, "box", done(0), 14)
-    f.end_loan("a", "returned", 15)?
+    f.give_back("a", 15)?
     assert loan(f, "a").state is .Cleaning
     let .Some(c) = f.take("box", 16) else { fail refused(500, "none", "") }
     assert c.work is .Cleanup
@@ -60,7 +60,7 @@ test "two borrowers never hold one phone, and the second gets it only after clea
     f.request("b", "you", "", Want { phone: "new" }, 1000, .None, 11)?
     assert loan(f, "b").state is .Waiting
     prepared(mut f, "a", 12)
-    f.end_loan("a", "returned", 13)?
+    f.give_back("a", 13)?
     f.tick(14)
     assert loan(f, "b").state is .Waiting
     let .Some(c) = f.take("box", 15) else { fail refused(500, "none", "") }
@@ -112,7 +112,7 @@ test "renewing keeps a loan, and a waiting request also expires" {
     f.tick(150)
     assert loan(f, "a").state is .Preparing
     assert loan(f, "b").state is .Ended
-    f.end_loan("b", "again", 151)?
+    f.give_back("b", 151)?
     assert loan(f, "b").reason == "its borrower stopped responding"
 }
 
@@ -190,7 +190,7 @@ test "cleanup is retried, then the phone is set aside" {
     let f = two_phones()?
     f.request("a", "me", "", Want { phone: "old" }, 100_000, .None, 10)?
     prepared(mut f, "a", 11)
-    f.end_loan("a", "returned", 12)?
+    f.give_back("a", 12)?
     let now: u64 = 20
     for _ in 0u64..3 {
         let .Some(c) = f.take("box", now) else { fail refused(500, "none", "") }
@@ -210,7 +210,7 @@ test "an unplugged phone is cleaned when it comes back, not before" {
     f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
     prepared(mut f, "a", 11)
     let _ = f.see("box", [], [], 12)
-    f.end_loan("a", "returned", 13)?
+    f.give_back("a", 13)?
     assert f.take("box", 14) is .None
     let _ = f.see("box", [online("S1")], [], 15)
     let .Some(c) = f.take("box", 16) else { fail refused(500, "none", "") }
@@ -231,7 +231,7 @@ test "a server restart keeps running jobs, and a machine that forgot one says so
     assert loan(g, "a").jobs[n].state is .Running
     let _ = g.see("box", [online("S1")], [], 5052)
     assert loan(g, "a").jobs[n].error == "The machine holding the phone lost this job."
-    g.end_loan("a", "returned", 5053)?
+    g.give_back("a", 5053)?
     let .Some(c) = g.take("box", 5054) else { fail refused(500, "none", "") }
     let _ = g.see("box", [online("S1")], [], 5055)
     let .Some(again) = g.take("box", 5056) else { fail refused(500, "none", "") }
@@ -348,7 +348,7 @@ test "work is refused before a phone is assigned and after the loan ends" {
     f.request("b", "me", "", Want { phone: "old" }, 100, .None, 10)?
     let early = try f.add_job("b", "x", .Screenshot, 5, 11)
     assert early is .Err(_)
-    f.end_loan("b", "returned", 12)?
+    f.give_back("b", 12)?
     let late = try f.add_job("b", "x", .Screenshot, 5, 13)
     let .Err(e) = late else { fail refused(500, "accepted", "") }
     assert e.message == "Loan b has ended: returned."
@@ -362,7 +362,7 @@ test "only recent history is kept" {
     f.pause_phone("new", true)?
     for i in 0u64..HISTORY + 5 {
         f.request("l$i", "me", "", Want {}, 100, .None, i)?
-        f.end_loan("l$i", "returned", i)?
+        f.give_back("l$i", i)?
     }
     f.request("live", "me", "", Want {}, 100_000, .None, 1)?
     f.tick(2)
@@ -396,7 +396,7 @@ test "an emulator is made for one loan and gone after it" {
     f.finish("a", start.n, "box", Outcome { exit_code: .Some(0), apps: .Some([]) }, 100_002)
     assert loan(f, "a").state is .Active
     assert f.see_emulators("box", Offer { slots: 2, versions: ["17"] }, [serial.clone()], 100_003) == [serial]
-    f.end_loan("a", "returned", 100_004)?
+    f.give_back("a", 100_004)?
     let .Some(end) = f.take("box", 100_005) else { fail refused(500, "none", "") }
     assert end.work is .Cleanup && end.emulator == "17"
     f.finish("a", end.n, "box", done(0), 100_006)
@@ -408,7 +408,7 @@ test "emulators are capped, and a waiting request gets the next one" {
     for id in ["a", "b", "c"] { ask_emulator(mut f, id, 10)? }
     assert loan(f, "a").emulator_name == "emulator-17" && loan(f, "b").emulator_name == "emulator-17-2"
     assert loan(f, "b").phone == "emulator-5642@box" && loan(f, "c").state is .Waiting
-    f.end_loan("a", "returned", 11)?
+    f.give_back("a", 11)?
     let .Some(t) = f.take("box", 12) else { fail refused(500, "none", "") }
     f.finish("a", t.n, "box", done(0), 13)
     assert loan(f, "c").state is .Preparing && loan(f, "c").phone == "emulator-5640@box"
@@ -449,4 +449,56 @@ test "an emulator that cannot start, or stops, ends its loan with the reason" {
     let _ = f.see("box", [], [], 60_000)
     f.tick(60_001)
     assert loan(f, "b").reason == "the emulator stopped"
+}
+
+test "the owner takes a phone as it is, and it is cleaned when they are done" {
+    let f = two_phones()?
+    f.request("a", "me", "", Want { phone: "new" }, 100, .None, 10, "laptop")?
+    prepared(mut f, "a", 11)
+    let run = f.add_job("a", "Run", .Shell { script: "sleep 99" }, 5, 12)?
+    let later = f.add_job("a", "Then", .Shell { script: "id" }, 5, 12)?
+    let _ = f.take("box", 13)
+    f.take_over("new", "o", 20)?
+    assert f.in_hand("S2") && !f.in_hand("S1") && loan(f, "a").state is .Active && loan(f, "a").reason == TAKEN
+    assert f.stopping("a", run) && loan(f, "a").jobs[later].state is .Done
+    assert f.loan_at("o") is .None
+    // The borrower can neither work with it, nor keep it, nor end the owner's time with it.
+    let said = try f.add_job("a", "More", .Screenshot, 5, 21)
+    let .Err(e) = said else { fail refused(500, "accepted", "") }
+    assert e.code == "loan_ended" && e.message.contains(TAKEN)
+    f.give_back("a", 22)?
+    assert f.in_hand("S2")
+    f.finish("a", run, "box", Outcome { error: "stopped" }, 23)
+    assert f.take("box", 24) is .None
+    // Neither the borrower's silence nor the usual limit ends it, only the owner looking away.
+    f.look_at("S2", 2_000_000)
+    f.renew("a", 9_000_000)?
+    f.see("box", [online("S1"), online("S2")], [], 2_600_000)
+    f.tick(2_600_000)
+    assert f.in_hand("S2")
+    f.end_by_owner("a", 2_600_001)?
+    assert !f.in_hand("S2") && loan(f, "a").state is .Cleaning && loan(f, "a").reason == TAKEN
+    let .Some(c) = f.take("box", 2_600_002) else { fail refused(500, "none", "") }
+    assert c.work is .Cleanup && c.baseline == .Some(["com.kept"])
+}
+
+test "the owner may take a free phone, even one that is not lent" {
+    let f = two_phones()?
+    f.pause_phone("old", true)?
+    f.take_over("old", "o", 10)?
+    f.take_over("old", "again", 11)?
+    assert f.loans.len() == 1 && loan(f, "o").state is .Preparing && f.in_hand("S1")
+    let .Some(t) = f.take("box", 12) else { fail refused(500, "none", "") }
+    f.finish("o", t.n, "box", Outcome { error: "it would not wake" }, 13)
+    assert loan(f, "o").state is .Active && f.phones[0].trouble == ""
+    f.see("box", [online("S1"), online("S2")], [], 600_010)
+    f.tick(600_010)
+    assert f.in_hand("S1")
+    f.see("box", [online("S1"), online("S2")], [], 600_011)
+    f.tick(600_011)
+    assert loan(f, "o").state is .Cleaning && loan(f, "o").reason == "the owner left it for 10 minutes"
+    assert code_of(try f.take_over("old", "p", 600_012)) == "being_cleaned"
+    f.see("box", [online("S1")], [], 600_013)
+    assert code_of(try f.take_over("new", "p", 600_014)) == "not_connected"
+    assert code_of(try f.take_over("none", "p", 600_014)) == "no_such_phone"
 }

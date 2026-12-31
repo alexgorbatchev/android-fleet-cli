@@ -1,0 +1,41 @@
+/// The live picture of a phone, as packets of H.264 video. Each starts with 12 bytes that say what
+/// it is, in the format of scrcpy, whose phone-side program makes them.
+namespace fleet
+
+const PACKET_HEAD: u64 = 12
+
+@derive(Copy, Eq, Show)
+pub enum Packet {
+    /// The picture's width and height. A new one follows whenever the phone is turned.
+    Size,
+    /// What a decoder needs to know before the first picture.
+    Settings,
+    /// A whole picture.
+    Key,
+    /// What changed since the picture before it.
+    Change,
+}
+
+/// The number in the four bytes from `at`, the highest first.
+fn number_at(bytes: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    for i in at..at + 4 { n = n * 256 + bytes[i].to_u64() }
+    n
+}
+
+/// What the packet at `at` is and where it ends, or `None` when it is not all there.
+pub fn packet_at(bytes: [u8], at: u64) -> Option<(Packet, u64)> {
+    if at + PACKET_HEAD > bytes.len() { return .None }
+    let flags = bytes[at]
+    if flags & 0x80 != 0 { return .Some((.Size, at + PACKET_HEAD)) }
+    let end = at + PACKET_HEAD + number_at(bytes, at + 8)
+    if end > bytes.len() { return .None }
+    .Some((if flags & 0x40 != 0 { .Settings } else if flags & 0x20 != 0 { .Key } else { .Change }, end))
+}
+
+/// How much of `bytes` is whole packets.
+pub fn whole_packets(bytes: [u8]) -> u64 {
+    let at: u64 = 0
+    while packet_at(bytes, at) is .Some((_, end)) { at = end }
+    at
+}

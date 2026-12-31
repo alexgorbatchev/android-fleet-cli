@@ -31,7 +31,7 @@ pub fn main() -> u8
 
 /// Does what was asked, and turns trouble into a message and an exit status.
 fn Say.act(say: Say, c: Command) -> u8
-    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
+    needs { http.Client, http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
     try {
         match c {
             .Server(.Run(o)) => run_server(o)?,

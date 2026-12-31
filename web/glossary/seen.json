@@ -26,10 +26,10 @@
     "src/components/LoanItem.tsx": "a5486d92741a"
   },
   "L02": {
-    "src/components/LoanSheet.tsx": "cf0e87dc96f6"
+    "src/components/LoanSheet.tsx": "3d7ade3a2fee"
   },
   "L03": {
-    "src/components/LoanSheet.tsx#const facts = [": "56f57cafe3ea"
+    "src/components/LoanSheet.tsx#const facts = [": "cf1c359b8b03"
   },
   "L04": {
     "src/components/StepItem.tsx": "92397a5187dd"
@@ -38,10 +38,10 @@
     "src/components/StepOutput.tsx": "0e28d04cfc1b"
   },
   "L06": {
-    "src/components/LoanSheet.tsx#<ConfirmationDialog": "223db215a8fc"
+    "src/components/LoanSheet.tsx#<ConfirmationDialog": "3d84e5c27e95"
   },
   "P01": {
-    "src/components/PhoneCard.tsx": "d63dee105fa1"
+    "src/components/PhoneCard.tsx": "2aeffe6500fa"
   },
   "P02": {
     "src/components/PhonePicture.tsx": "096905cfb856"
@@ -54,16 +54,16 @@
     "src/components/LoanLink.tsx": "d5dbf28c5934"
   },
   "P05": {
-    "src/components/PhoneMenu.tsx": "f5e75afdf996"
+    "src/components/PhoneMenu.tsx": "7686617b8c4e"
   },
   "P06": {
-    "src/components/NewPhoneItem.tsx": "0ca1c13b80c3"
+    "src/components/NewPhoneItem.tsx": "709f447b927a"
   },
   "P07": {
-    "src/components/ConnectGuide.tsx": "7e98eb1a0cc7"
+    "src/components/ConnectGuide.tsx": "a743428bd0ef"
   },
   "P08": {
-    "src/components/PhoneDetails.tsx": "20af29ae6d97"
+    "src/components/PhoneDetails.tsx": "faa3d4c5ded2"
   },
   "P09": {
     "src/components/PhoneNameDialog.tsx": "822dae9b1709"
@@ -71,11 +71,21 @@
   "P10": {
     "src/components/PhonesPanel.tsx#<EmptyState": "132fa70f1544"
   },
+  "P11": {
+    "src/components/LivePhone.tsx": "f136c3aa7fe1",
+    "src/components/LiveScreen.tsx": "a230556db9e8"
+  },
+  "P12": {
+    "src/components/LiveControls.tsx#if (!loan?.taken)": "3d1534729be5"
+  },
+  "P13": {
+    "src/components/LiveControls.tsx#const BUTTONS": "d6c40985f9be"
+  },
   "R01": {
     "src/components/SignInRequest.tsx": "4a98bb964c8b"
   },
   "R02": {
-    "src/components/TimeRequest.tsx": "8eea1d003500"
+    "src/components/TimeRequest.tsx": "49ce72a29a7f"
   },
   "R03": {
     "src/components/Requests.tsx#{isLinkStale && (": "c05fe6ec1830"

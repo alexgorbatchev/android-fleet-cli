@@ -50,7 +50,7 @@ function describe({ link, machine }: INewPhone): ReactElement {
     case "online":
       return <>Computer: {machine}. The phone is ready to add.</>;
     case "unauthorized":
-      return <>Computer: {machine}. Unlock the phone, choose Always allow from this computer, and tap Allow.</>;
+      return <>Computer: {machine}. Unlock the phone, choose “Always allow from this computer” and tap “Allow”.</>;
     case "no_permission":
       return (
         <>

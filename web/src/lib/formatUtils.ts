@@ -15,8 +15,3 @@ export function describePhone({ emulator, facts, serial }: IPhone): string {
   if (emulator) return `Emulator, Android ${emulator}`;
   return facts ? `${facts.model}, Android ${facts.android}` : serial;
 }
-
-/** A feature's name without the prefix most of them share. */
-export function shortenFeature(feature: string): string {
-  return feature.replace(/^android\.(hardware|software)\./, "");
-}

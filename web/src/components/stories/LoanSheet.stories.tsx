@@ -41,3 +41,17 @@ export const Ended: Story = {
     await expect(screen.queryByRole("button", { name: "End loan" })).toBeNull();
   },
 };
+
+export const InHand: Story = {
+  args: {
+    loan: factory_loan({ taken: true, status: "Used by the owner", due_at: 0 }),
+    isOpen: true,
+    onOpenChange: fn(),
+  },
+  play: async ({ userEvent }) => {
+    await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
+    const question = within(await screen.findByRole("alertdialog", { name: "Finish using the phone?" }));
+    await waitFor(() => expect(question.getByText("It is cleaned and can be borrowed again.")).toBeVisible());
+    await expect(screen.queryByText("Due back")).toBeNull();
+  },
+};

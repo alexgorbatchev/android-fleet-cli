@@ -103,6 +103,28 @@ export const screens: readonly IScreenRecord[] = [
     ]
   },
   {
+    "name": "Live view",
+    "file": "live-view.webp",
+    "width": 1280,
+    "height": 800,
+    "parts": [
+      {
+        "code": "P11",
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      },
+      {
+        "code": "P12",
+        "x": 943,
+        "y": 77,
+        "width": 320,
+        "height": 151
+      }
+    ]
+  },
+  {
     "name": "One loan",
     "file": "one-loan.webp",
     "width": 1280,

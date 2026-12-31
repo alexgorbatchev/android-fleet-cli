@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { CameraIcon, InfoIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react";
+import { CameraIcon, InfoIcon, MonitorPlayIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from "lucide-react";
 import { ActionsMenu, ConfirmationDialog, MenuGroup, MenuItem, MenuSeparator } from "@alexgorbatchev/shadcn";
 import { RequestError } from "../lib/RequestError";
 import type { IPhone } from "../types";
@@ -9,12 +9,14 @@ import { useFleetActions } from "../hooks/useFleetActions";
 
 interface IPhoneMenuProps {
   phone: IPhone;
+  /** Shows the phone's screen live; missing while the phone is not connected. */
+  onWatch?: () => void;
 }
 
 type OpenDialog = "details" | "rename" | "remove" | null;
 
 /** What the owner can do with a phone. An emulator belongs to its loan, so it can only be looked at. */
-export function PhoneMenu({ phone }: IPhoneMenuProps): ReactElement {
+export function PhoneMenu({ phone, onWatch }: IPhoneMenuProps): ReactElement {
   const { change, attempt } = useFleetActions();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const close = (): void => setDialog(null);
@@ -25,6 +27,12 @@ export function PhoneMenu({ phone }: IPhoneMenuProps): ReactElement {
         items={
           <>
             <MenuGroup>
+              {onWatch && (
+                <MenuItem onClick={onWatch}>
+                  <MonitorPlayIcon aria-hidden="true" />
+                  Watch live
+                </MenuItem>
+              )}
               <MenuItem onClick={() => setDialog("details")}>
                 <InfoIcon aria-hidden="true" />
                 Details

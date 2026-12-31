@@ -20,6 +20,7 @@ export const Known: Story = {
     const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
     await waitFor(() => expect(dialog.getByText("Mali-G710")).toBeVisible());
     await waitFor(() => expect(dialog.getByText("Allowed")).toBeVisible());
+    await expect(dialog.getByRole("treeitem", { name: "nfc" })).toBeVisible();
   },
 };
 

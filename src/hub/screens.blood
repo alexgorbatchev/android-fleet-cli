@@ -1,0 +1,47 @@
+/// Streams live pictures to the owner's page, around the page's ordinary answers.
+namespace fleet
+
+/// Tells the page's server that there is news for the pages that are watching. The machines' API
+/// runs in a thread of its own, and the page's server sleeps while it has nothing to do.
+pub service Bell default Bell.None {
+    fn ring();
+}
+
+pub layer Bell.None: Bell {
+    fn ring() {}
+}
+
+pub layer Bell.Of(server: http.ServerHandle): Bell {
+    fn ring() { server.wake() }
+}
+
+/// Answers as the page does, and goes on with video where the page named a phone to show.
+pub layer Screens(move feeds: std.sync.Shared<std.sync.Mutex<Feeds>>): http.Exchange needs { http.App, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let video = req.route_id() < PAGE_ROUTES.len().to_u32() && PAGE_ROUTES[req.route_id().to_u64()] == VIDEO_ROUTE
+        let answer = http.App.handle(mut req)
+        if !video || answer.status != 200 { return .Reply(answer) }
+        let serial = match answer.body { .Text(text) => text.clone(), _ => return .Reply(answer) }
+        let now = now_ms()
+        feeds.with_mutex({ mut s => s.join(serial, meta.conn_id.raw(), now) })
+        let head = http.ResponseHead.ok()
+        try {
+            head = (move head).with_content_type("application/octet-stream")?.with_header("cache-control", "no-store")?
+        } catch { _ => return .Abort }
+        .Pull { head }
+    }
+
+    fn pull(meta: http.RequestMeta, _flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let now = now_ms()
+        match feeds.with_mutex({ mut s => s.next_for(meta.conn_id.raw(), now, mut out) }) {
+            .Some(some) => if some { .More } else { .Wait },
+            .None => .Done,
+        }
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        feeds.with_mutex({ mut s => s.leave(meta.conn_id.raw()) })
+    }
+}

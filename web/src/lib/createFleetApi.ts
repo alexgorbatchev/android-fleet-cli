@@ -4,12 +4,13 @@ import { RequestError } from "./RequestError";
 
 /** Talks to the server the page came from. */
 export function createFleetApi(fetchUrl: Fetch): IFleetApi {
-  const send = async (method: string, url: string, body?: object): Promise<Response> => {
+  const send = async (method: string, url: string, body?: object, signal?: AbortSignal): Promise<Response> => {
     const response = await fetchUrl(url, {
       method,
       headers: { "x-android-fleet": "1", ...(body && { "content-type": "application/json" }) },
       body: body && JSON.stringify(body),
       redirect: "manual",
+      signal,
     }).catch(() => {
       throw new RequestError("The server is not responding.");
     });
@@ -42,6 +43,15 @@ export function createFleetApi(fetchUrl: Fetch): IFleetApi {
     pausePhone: (serial, isPaused) => change("PATCH", phoneUrl(serial), { paused: isPaused }),
     removePhone: (serial) => change("DELETE", phoneUrl(serial)),
     takePicture: (serial) => change("POST", `${phoneUrl(serial)}/screen`),
+    takeOver: (serial) => change("POST", `${phoneUrl(serial)}/take-over`),
+    async sendGestures(serial, gestures) {
+      await send("POST", `${phoneUrl(serial)}/gestures`, { gestures });
+    },
+    async watchPhone(serial, signal) {
+      const { body } = await send("GET", `${phoneUrl(serial)}/video`, undefined, signal);
+      if (!body) throw new RequestError("The server sent no picture.");
+      return body;
+    },
     endLoan: (loan) => change("DELETE", loanUrl(loan)),
     answerLoan: (loan, isApproved) => change("POST", `${loanUrl(loan)}/answer`, { approve: isApproved }),
     answerSignIn: (code, isApproved, isOutside) =>

@@ -1,0 +1,215 @@
+/// Live pictures: passes a phone's video on to the pages that show it, and what the owner does there
+/// back to the phone. It has a lock of its own, so that video never waits for the fleet.
+/// Nothing here is saved.
+namespace fleet
+
+/// A page this far behind skips to the next whole picture. About four seconds.
+const BEHIND_MAX: u64 = 120
+
+/// What waits for a machine that stopped asking must not pile up.
+const GESTURES_MAX: u64 = 500
+
+/// How often a page hears something when the picture stands still, so that no proxy in between
+/// takes the connection for dead.
+const STILL_THERE_MS: u64 = 15_000
+
+/// How long a phone goes on sending after the last page closed, so that reloading one is quick.
+const LINGER_MS: u64 = 3_000
+
+/// A page that shows a phone.
+struct Viewer {
+    conn: u64
+    /// The number of the packet it gets next.
+    next: u64
+    /// It cannot show anything before the next whole picture.
+    lost: bool = true
+    /// It has been told of the trouble there is.
+    told: bool = false
+    heard_at: u64
+}
+
+/// The video of one phone.
+struct Feed {
+    serial: str
+    size: Vec<u8> = []
+    settings: Vec<u8> = []
+    /// The newest packets, and the number of the first.
+    packets: Vec<Vec<u8>> = []
+    first: u64 = 0
+    /// Which of them are whole pictures.
+    keys: Vec<bool> = []
+    viewers: Vec<Viewer> = []
+    /// The phone should start over with a whole picture.
+    fresh: bool = false
+    gestures: Vec<Gesture> = []
+    /// Why there is no picture; empty when nothing is wrong.
+    trouble: str = ""
+    watched_at: u64 = 0
+}
+
+pub struct Feeds {
+    pub list: Vec<Feed> = []
+}
+
+/// What a page is told besides video.
+@derive(Eq, Show, std.Json)
+pub struct Note {
+    pub trouble: str = ""
+}
+
+fn Feeds.at(s: Feeds, serial: str) -> Option<u64> { s.list.find_index({ w => w.serial == serial }) }
+
+/// Lets the page on connection `conn` watch `serial`.
+pub fn Feeds.join(mut s: Feeds, serial: str, conn: u64, now: u64) {
+    let i = match s.at(serial) {
+        .Some(i) => i,
+        .None => {
+            s.list.push(Feed { serial: serial.clone() })
+            s.list.len() - 1
+        },
+    }
+    // Looking again is how the owner tries again.
+    s.list[i].trouble = ""
+    s.list[i].fresh = true
+    s.list[i].watched_at = now
+    s.list[i].viewers.push(Viewer { conn, next: s.list[i].first + s.list[i].packets.len(), heard_at: now })
+}
+
+pub fn Feeds.leave(mut s: Feeds, conn: u64) {
+    for w in mut s.list {
+        w.viewers.retain({ v => v.conn != conn })
+        w.drop_seen()
+    }
+}
+
+/// The phones some page is showing.
+pub fn Feeds.watched(s: Feeds) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in s.list { if !w.viewers.is_empty() { out.push(w.serial.clone()) } }
+    out
+}
+
+/// The phones whose machine should send video. One that could not is left alone until somebody looks
+/// at it again.
+pub fn Feeds.wanted(s: Feeds) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in s.list { if !w.viewers.is_empty() && w.trouble.is_empty() { out.push(w.serial.clone()) } }
+    out
+}
+
+/// Forgets packets that every page has had.
+fn Feed.drop_seen(mut w: Feed) {
+    let end = w.first + w.packets.len()
+    let oldest = end
+    for v in w.viewers { if !v.lost { oldest = std.num.min(oldest, v.next) } }
+    let n = oldest - std.num.min(oldest, w.first)
+    if n == 0 { return }
+    w.packets = w.packets.slice(n, w.packets.len())
+    w.keys = w.keys.slice(n, w.keys.len())
+    w.first += n
+}
+
+/// Takes in video from the machine that has `serial`, and says what the phone should do next.
+pub fn Feeds.take_in(mut s: Feeds, serial: str, bytes: [u8], in_hand: bool, now: u64) -> Cue {
+    let .Some(i) = s.at(serial) else { return Cue { stop: true } }
+    if !s.list[i].viewers.is_empty() { s.list[i].watched_at = now }
+    if s.list[i].trouble.len() > 0 || now > s.list[i].watched_at + LINGER_MS {
+        if s.list[i].viewers.is_empty() { let _ = s.list.remove(i) ?? return Cue { stop: true } }
+        return Cue { stop: true }
+    }
+    let at: u64 = 0
+    while packet_at(bytes, at) is .Some((kind, end)) {
+        let packet: Vec<u8> = bytes[at..end].to_vec()
+        match kind {
+            .Size => { s.list[i].size = packet },
+            .Settings => { s.list[i].settings = packet },
+            .Key | .Change => {
+                s.list[i].packets.push(packet)
+                s.list[i].keys.push(kind is .Key)
+            },
+        }
+        at = end
+    }
+    let end = s.list[i].first + s.list[i].packets.len()
+    for v in mut s.list[i].viewers {
+        if !v.lost && end - v.next > BEHIND_MAX {
+            v.lost = true
+            s.list[i].fresh = true
+        }
+    }
+    // A page that waits for a whole picture starts at the newest one, unless that is too long ago as well.
+    let newest: Option<u64> = .None
+    for k in 0..s.list[i].keys.len() { if s.list[i].keys[k] { newest = .Some(s.list[i].first + k) } }
+    if newest is .Some(n) {
+        for v in mut s.list[i].viewers {
+            if v.lost && n >= v.next && end - n <= BEHIND_MAX {
+                v.lost = false
+                v.next = n
+            }
+        }
+    }
+    s.list[i].drop_seen()
+    // Nobody needs another whole picture when this one served everybody.
+    let fresh = s.list[i].fresh && s.list[i].viewers.any({ v => v.lost })
+    let cue = Cue { fresh, in_hand, gestures: s.list[i].gestures.clone() }
+    s.list[i].fresh = false
+    s.list[i].gestures.clear()
+    cue
+}
+
+/// Notes why there is no picture of `serial`.
+pub fn Feeds.fail_feed(mut s: Feeds, serial: str, why: str) {
+    if s.at(serial) is .Some(i) {
+        s.list[i].trouble = why.clone()
+        for v in mut s.list[i].viewers { v.told = false }
+    }
+}
+
+/// Queues what the owner did for the phone.
+pub fn Feeds.act(mut s: Feeds, serial: str, gestures: Vec<Gesture>) {
+    if s.at(serial) is .Some(i) {
+        for g in gestures { if s.list[i].gestures.len() < GESTURES_MAX { s.list[i].gestures.push(g.clone()) } }
+    }
+}
+
+/// Adds one message for a page: what it is, its length, and its content.
+fn say_to_page(mut out: std.bytes.Bytes, kind: u8, content: [u8]) {
+    out.push_byte(kind)
+    out.push_u32_be(content.len().to_u32())
+    out.push_bytes(content)
+}
+
+const NOTE: u8 = 0
+const VIDEO: u8 = 1
+
+/// Writes what the page on connection `conn` has not had yet. Returns whether there was anything, or
+/// `None` when the page is not watching any more.
+pub fn Feeds.next_for(mut s: Feeds, conn: u64, now: u64, mut out: std.bytes.Bytes) -> Option<bool> {
+    let i = s.list.find_index({ w => w.viewers.any({ v => v.conn == conn }) })?
+    let k = s.list[i].viewers.find_index({ v => v.conn == conn })?
+    let v = s.list[i].viewers[k].clone()
+    let some = false
+    if s.list[i].trouble.len() > 0 && !v.told {
+        say_to_page(mut out, NOTE, std.bytes.of_str(std.json.encode<Note>(Note { trouble: s.list[i].trouble.clone() })))
+        v.told = true
+        some = true
+    }
+    while !v.lost && v.next < s.list[i].first + s.list[i].packets.len() && out.len() < PIECE {
+        let n = v.next - s.list[i].first
+        if s.list[i].keys[n] {
+            say_to_page(mut out, VIDEO, s.list[i].size)
+            say_to_page(mut out, VIDEO, s.list[i].settings)
+        }
+        say_to_page(mut out, VIDEO, s.list[i].packets[n])
+        v.next += 1
+        some = true
+    }
+    if !some && now >= v.heard_at + STILL_THERE_MS {
+        say_to_page(mut out, NOTE, std.bytes.of_str("{}"))
+        some = true
+    }
+    if some { v.heard_at = now }
+    s.list[i].viewers[k] = v
+    s.list[i].drop_seen()
+    .Some(some)
+}

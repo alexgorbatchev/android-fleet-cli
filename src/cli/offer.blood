@@ -115,7 +115,7 @@ fn own_program() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 
 /// Offers phones until stopped.
 fn offer(say: Say) -> u8
-    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+    needs { http.Client, http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
     let .Some(saved) = load_saved(HOST_FILE)? else { fail Stop { code: MISUSED, message: "This machine does not offer phones yet. Run `android-fleet host setup`." } }
     let tools = find_tools()
     if tools.adb.len() == 0 { fail Stop { code: MISUSED, message: "adb was not found. Install the Android SDK platform tools, or set ANDROID_FLEET_ADB." } }
@@ -129,7 +129,7 @@ fn offer(say: Say) -> u8
     let h = Host {
         bench, server: Server { url: saved.url.clone(), token: saved.token.clone() }, adb: tools.adb.clone(),
         aapt2: if tools.aapt2.len() > 0 { tools.aapt2.clone() } else { "aapt2" }, dir, home: home_addresses(),
-        emulators: find_emulators(say, tools.sdk, "$cache/android-fleet/emulators")?,
+        emulators: find_emulators(say, tools.sdk, "$cache/android-fleet/emulators")?, scrcpy_dir: "$cache/android-fleet/scrcpy",
     }
     say.note("Offering phones to ${saved.url} as ${saved.name}.")
     // The system stops this program by ending the process, so nothing ever sets this.
@@ -156,11 +156,31 @@ fn find_emulators(say: Say, sdk: str, dir: str) -> Emulators needs { std.sys.Env
 
 /// Works and reports until `stop` is set.
 fn Host.serve(h: Host, say: Say, stop: std.sync.Atomic<bool>)
-    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    needs { http.Client, http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, std.tasks.Tasks } {
     scope {
         let crew = fork { h.crew(WORKERS, stop) }
+        let screens = fork {
+            // Video needs a connection that stays open: opening one for each picture would take longer than showing it.
+            let config = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+            provide { http.Client.Reactor(config) } { h.screens(SCREENS, stop) }
+        }
         provide { http.Call.FromClient } { h.keep_in_touch(say, stop) }
         crew.join_ok()
+        screens.join_ok()
+    }
+}
+
+/// Shows up to `n` phones at once until `stop` is set.
+fn Host.screens(h: Host, n: u64, stop: std.sync.Atomic<bool>)
+    needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } {
+    scope {
+        let rest = fork { if n > 1 { h.screens(n - 1, stop) } }
+        provide { http.Call.FromClient } {
+            while !stop.load(.Acquire) {
+                if !h.show_once() { std.sys.Clock.sleep(std.time.millis(100)) }
+            }
+        }
+        rest.join_ok()
     }
 }
 

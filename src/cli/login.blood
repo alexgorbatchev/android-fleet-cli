@@ -4,21 +4,84 @@ namespace fleet
 
 const CHECK_EVERY_MS: i64 = 2_000
 
+/// A sign-in that waits for the owner's answer. It is kept on disk, so that a command which was
+/// stopped goes on with the same link when it is run again.
+@derive(Eq, std.Json)
+struct Waiting {
+    url: str
+    name: str
+    started: SignInStarted
+    /// When the server forgets it, in milliseconds since 1970.
+    ends_at: u64
+}
+
+/// What the server says about a sign-in: let in, still waiting, or gone.
+enum Answer {
+    In(Saved),
+    Open,
+    Gone,
+}
+
 fn sign_in(say: Say, url: str, name: str, host: bool, open_browser: bool) -> Saved
-    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
     let server = Server { url: url.clone(), token: "", patience_ms: PATIENCE_MS }
-    let started = server.post<SignInStarted, SignInAsk>("/api/cli/sign-in", SignInAsk { name: name.clone(), host })?
-    say.line("Open this link to let $name in:\n\n  ${started.url}\n\nCheck that the page shows the code ${started.code}. Waiting for approval, for up to ${span(started.expires_ms)}.")?
-    if open_browser { open_link(started.url) }
-    let give_up = std.sys.Clock.now() + started.expires_ms * NS_PER_MS
-    while std.sys.Clock.now() < give_up {
-        std.sys.Clock.sleep(std.time.millis(CHECK_EVERY_MS))
-        let answer = server.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: started.device.clone() }) catch {
-            Unreachable { .. } => SignInAnswer { approved: false },
-            Refused { status, code, message } => fail Refused { status, code, message },
+    let file = if host { WAITING_HOST_FILE } else { WAITING_LOGIN_FILE }
+    if load_waiting(file, url, name)? is .Some(w) {
+        match ask_again(server, w, file, false)? {
+            .In(saved) => { return saved },
+            .Open => { return wait_for_answer(say, server, w, file, open_browser)? },
+            .Gone => {},
         }
-        if answer.approved { return Saved { url: url.clone(), token: answer.token, name: answer.name } }
     }
+    let started = server.post<SignInStarted, SignInAsk>("/api/cli/sign-in", SignInAsk { name: name.clone(), host })?
+    let ends_at = now_ms() + started.expires_ms
+    let w = Waiting { url: url.clone(), name: name.clone(), started, ends_at }
+    save_text(file, std.json.encode<Waiting>(w))?
+    wait_for_answer(say, server, w, file, open_browser)?
+}
+
+/// The sign-in an earlier run left waiting for the same server and name.
+fn load_waiting(file: str, url: str, name: str) -> Option<Waiting> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Stop } {
+    let path = "${config_dir()?}/$file"
+    if !is_file(path) { return .None }
+    let w = std.json.decode<Waiting>(read_lossy(path)) catch { _ => return .None }
+    if w.url == url && w.name == name && now_ms() < w.ends_at { .Some(w) } else { .None }
+}
+
+/// Asks whether the owner has answered. A `patient` caller takes an unreachable server for no answer yet.
+fn ask_again(server: Server, w: Waiting, file: str, patient: bool) -> Answer
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let answer = server.post<SignInAnswer, SignInCheck>("/api/cli/sign-in/check", SignInCheck { device: w.started.device.clone() }) catch {
+        Unreachable { message } => {
+            if patient { return .Open }
+            fail Unreachable { message }
+        },
+        Refused { status, code, message } => {
+            forget(file)?
+            if status == 410 { return .Gone }
+            fail Refused { status, code, message }
+        },
+    }
+    if !answer.approved { return .Open }
+    forget(file)?
+    .In(Saved { url: w.url.clone(), token: answer.token, name: answer.name })
+}
+
+fn wait_for_answer(say: Say, server: Server, w: Waiting, file: str, open_browser: bool) -> Saved
+    needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
+    let now = now_ms()
+    let left = if w.ends_at > now { w.ends_at - now } else { 0 }
+    say.line("Open this link to let ${w.name} in:\n\n  ${w.started.url}\n\nCheck that the page shows the code ${w.started.code}. Waiting for approval, for up to ${span(left)}. You can stop this command: run it again to go on with the same link.")?
+    if open_browser { open_link(w.started.url) }
+    while now_ms() < w.ends_at {
+        std.sys.Clock.sleep(std.time.millis(CHECK_EVERY_MS))
+        match ask_again(server, w, file, true)? {
+            .In(saved) => { return saved },
+            .Open => {},
+            .Gone => break,
+        }
+    }
+    forget(file)?
     fail Stop { code: MISUSED, message: "Nobody approved the sign-in in time. Run the command again for a new link." }
 }
 

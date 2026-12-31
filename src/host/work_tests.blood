@@ -98,12 +98,14 @@ test "a phone that cannot be read yet is noted until it can" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("laptop")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             write("$home/S7/facts", "cmd: Can't find service: package\n")
             h.settle()
             let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
@@ -125,12 +127,14 @@ test "a loan on a pretend phone, from facts to cleanup" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("laptop")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             h.settle()
             let before = me.get<FleetView>("/api/cli/fleet")?
             assert before.phones.is_empty() && before.new_phones[0].serial == "S7" && before.new_phones[0].machine == "desk"
@@ -184,7 +188,7 @@ test "a loan on a pretend phone, from facts to cleanup" {
             assert over.state is .Ended && over.reason == RETURNED && over.status == "Returned"
             assert read_lossy("$home/S7/packages") == "com.kept\n"
             assert read_lossy("$home/S7/tmp/data.bin") == ""
-            Broker { hub, place: place_in("$home/state") }.tick(now_ms())
+            Broker { hub, feeds, place: place_in("$home/state") }.tick(now_ms())
             assert !std.sys.Fs.exists("$home/state/loans/$id/files")?
             assert output(me, id, shell.n, "out", home)? == "out\n$id\n"
             assert std.sys.Fs.list("$home/work")?.count({ d => d.name.starts_with(id) }) == 0
@@ -199,6 +203,8 @@ test "an emulator is made for its loan and deleted with it" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let cwd = std.sys.Fs.resolve(".") catch { _ => "." }
         tool("mkdir", ["-p", "$home/sdk/emulator"])
         tool("ln", ["-s", "$cwd/tests/fake-emulator", "$home/sdk/emulator/emulator"])
@@ -212,7 +218,7 @@ test "an emulator is made for its loan and deleted with it" {
         }
         let me = as_user("laptop")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             h.settle()
             assert me.get<FleetView>("/api/cli/fleet")?.machines[0].emulators == "up to 1 at once, Android 17"
             assert refusal(as_user("cloud"), .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000,\"want\":{\"emulator\":\"17\"}}") == "outside"
@@ -265,12 +271,14 @@ test "a stuck app fails the cleanup, a second machine cannot interfere, and stat
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("laptop")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             h.settle()
             let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
@@ -296,13 +304,15 @@ test "a running job stops when its loan ends, and leftovers are swept" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("laptop")
-        let b = Broker { hub, place: place_in("$home/state") }
+        let b = Broker { hub, feeds, place: place_in("$home/state") }
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
             let id = h.borrow(me, Want {})?.id
@@ -312,7 +322,7 @@ test "a running job stops when its loan ends, and leftovers are swept" {
             scope {
                 let worker = fork {
                     let api = hub.share()
-                    provide { Api(move api, place_in("$home/state")), http.Call.Loopback } { h.work_once() }
+                    provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } { h.work_once() }
                 }
                 for _ in 0u64..100 {
                     if read_lossy(b.output_path(id, 1, "out")) == "started\n" { break }
@@ -340,12 +350,14 @@ test "a job that takes too long is stopped, and a missing adb is reported" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("laptop")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
             let id = h.borrow(me, Want {})?.id
@@ -368,13 +380,15 @@ test "a borrower from outside only gets a phone kept off the home network" {
         let home = tmp.path()
         let hub = fake_home(home)?
         defer std.sync.Shared.release_mutex(move hub)
+        let feeds = std.sync.Shared.new_mutex(Feeds {})
+        defer std.sync.Shared.release_mutex(move feeds)
         let bench = std.sync.Mutex.new(Bench {})
         defer { let _ = std.sync.Mutex.into_inner(move bench) }
         let h = fake_host(bench, home)
         let me = as_user("cloud")
         write("$home/S7/on_home_network", "")
         let api = hub.share()
-        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+        provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             let _ = as_user("laptop").post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
             assert refusal(me, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000}") == "no_match"

@@ -1,7 +1,20 @@
 import { fn } from "storybook/test";
 import { createLiveStore } from "../../lib/createLiveStore";
 import { RequestError } from "../../lib/RequestError";
-import type { FleetAnswer, IAccess, IFleet, IFleetApi, ILiveStore, ILoan, IPhone, ISignIn, IStep } from "../../types";
+import { encodeClip } from "../../../scripts/encodeClip";
+import type {
+  Trouble,
+  ByteStream,
+  FleetAnswer,
+  IAccess,
+  IFleet,
+  IFleetApi,
+  ILiveStore,
+  ILoan,
+  IPhone,
+  ISignIn,
+  IStep,
+} from "../../types";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -60,6 +73,7 @@ export function factory_loan(change: Partial<ILoan> = {}): ILoan {
     due_at: NOW + 18 * MINUTE,
     place: 0,
     doing: "Run tests",
+    taken: false,
     ...change,
   };
 }
@@ -124,6 +138,31 @@ export function factory_fleet(change: Partial<IFleet> = {}): IFleet {
   };
 }
 
+/** What a phone says at the first look, and not again. */
+export const fixture_troubles: Trouble[] = ["The phone could not send its picture: Could not create a video encoder"];
+
+/** A live phone: a short clip, and then the connection stays open. With `trouble`, the server's words for no picture. */
+export function factory_videoStream(trouble?: string): ByteStream {
+  return new ReadableStream({
+    async start(controller) {
+      if (trouble) {
+        controller.enqueue(createMessage(0, new TextEncoder().encode(JSON.stringify({ trouble }))));
+        return;
+      }
+      const packets = await encodeClip({ moving: FIXTURE_SCREEN, width: 216, height: 480, frames: 5 });
+      for (const packet of packets) controller.enqueue(createMessage(1, Uint8Array.fromHex(packet)));
+    },
+  });
+}
+
+function createMessage(kind: number, content: Uint8Array): Uint8Array {
+  const message = new Uint8Array(5 + content.length);
+  message[0] = kind;
+  new DataView(message.buffer).setUint32(1, content.length);
+  message.set(content, 5);
+  return message;
+}
+
 /** A server that agrees to everything and has one failed step to show. */
 export const fixture_api: IFleetApi = {
   loadFleet: fn(async () => factory_fleet()),
@@ -146,6 +185,9 @@ export const fixture_api: IFleetApi = {
   pausePhone: fn(async () => factory_fleet()),
   removePhone: fn(async () => factory_fleet({ phones: [] })),
   takePicture: fn(async () => factory_fleet()),
+  takeOver: fn(async () => factory_fleet()),
+  sendGestures: fn(async () => undefined),
+  watchPhone: fn(async () => factory_videoStream()),
   endLoan: fn(async () => factory_fleet()),
   answerLoan: fn(async () => factory_fleet()),
   answerSignIn: fn(async () => factory_fleet()),
@@ -162,6 +204,8 @@ export const fixture_refusingApi: IFleetApi = {
   pausePhone: fn(() => Promise.reject(new RequestError("There is no such phone."))),
   answerSignIn: fn(() => Promise.reject(new RequestError("That code is no longer waiting."))),
   makeKey: fn(() => Promise.reject(new RequestError("Another key has that name."))),
+  takeOver: fn(() => Promise.reject(new RequestError("pixel-7a is not connected."))),
+  sendGestures: fn(() => Promise.reject(new RequestError("Take over the phone before you use it."))),
 };
 
 /** A store whose loads give each answer in turn, then the last one again. An error is a failed load. */

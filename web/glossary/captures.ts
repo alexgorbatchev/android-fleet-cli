@@ -61,6 +61,32 @@ function withFleet(change: Change, text: string) {
   };
 }
 
+async function watch(page: IPlaywrightPage): Promise<void> {
+  await click("button", "Watch pixel-7a live")(page);
+  await wholePage(page).getByRole("dialog").getByText("Connecting…").waitFor({ state: "detached" });
+}
+
+/** The same with a video that stands still, for a picture. */
+async function watchStill(page: IPlaywrightPage): Promise<void> {
+  await watch(page);
+  // The view keeps the last picture while it waits for the next.
+  await wholePage(page).evaluate(() => {
+    CanvasRenderingContext2D.prototype.drawImage = () => undefined;
+  });
+}
+
+async function useIt(page: IPlaywrightPage): Promise<void> {
+  // Only this page believes that the owner has the phone.
+  await wholePage(page).route("**/api/fleet", async (route) => {
+    const response = await route.fetch();
+    const text = await response.text();
+    const body = text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner");
+    await route.fulfill({ response, body });
+  });
+  await watch(page);
+  await wholePage(page).getByRole("button", { name: "Finish" }).waitFor();
+}
+
 async function loseServer(page: IPlaywrightPage): Promise<void> {
   const whole = wholePage(page);
   await whole.route("**/api/fleet", (route) => route.abort());
@@ -88,6 +114,7 @@ const config: IGlossaryConfig = {
   screens: {
     Phones: { path: "/", parts: ["G01", "G02", "R01", "R02", "P01", "P04", "P06"] },
     Loans: { path: "/", prepare: click("tab", "Loans"), parts: ["G01", "G02", "R01", "R02", "L01"] },
+    "Live view": { path: "/", prepare: watchStill, parts: ["P11", "P12"] },
     "One loan": { path: "/", prepare: openLoan, parts: ["L02", "L03", "L04", "L06"] },
     Access: { path: "/", prepare: click("tab", "Access"), parts: ["G01", "G02", "R01", "R02", "A01", "A02"] },
   },
@@ -174,6 +201,23 @@ const config: IGlossaryConfig = {
         (fleet) => ({ ...fleet, phones: [], new_phones: [], loans: [], sign_ins: [] }),
         "No phones yet",
       ),
+    },
+    P11: {
+      source: ["src/components/LivePhone.tsx", "src/components/LiveScreen.tsx"],
+      target: "role=dialog",
+      prepare: watchStill,
+    },
+    P12: {
+      source: "src/components/LiveControls.tsx#if (!loan?.taken)",
+      target: "data-testid=LiveControls",
+      spotlight: true,
+      prepare: watch,
+    },
+    P13: {
+      source: "src/components/LiveControls.tsx#const BUTTONS",
+      target: "data-testid=LiveControls",
+      spotlight: true,
+      prepare: useIt,
     },
 
     L01: {

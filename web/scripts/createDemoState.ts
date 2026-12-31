@@ -29,6 +29,29 @@ INSTRUMENTATION_STATUS_CODE: -2
 INSTRUMENTATION_CODE: -1
 `;
 
+/** What a phone says it can do, as long and as mixed as on a real one. */
+const DEMO_FEATURES = [
+  ..."audio.low_latency audio.output audio.pro bluetooth bluetooth_le camera camera.any camera.autofocus".split(" "),
+  ..."camera.capability.manual_sensor camera.capability.raw camera.flash camera.front fingerprint".split(" "),
+  ..."hardware_keystore location location.gps location.network microphone nfc nfc.any nfc.hce opengles.aep".split(" "),
+  ..."screen.landscape screen.portrait sensor.accelerometer sensor.barometer sensor.compass sensor.gyroscope".split(
+    " ",
+  ),
+  ..."sensor.light sensor.proximity strongbox_keystore telephony telephony.data telephony.euicc".split(" "),
+  ..."telephony.euicc.mep telephony.ims touchscreen touchscreen.multitouch touchscreen.multitouch.distinct".split(" "),
+  ..."usb.accessory usb.host vulkan.compute vulkan.level vulkan.version wifi wifi.aware wifi.direct wifi.rtt".split(
+    " ",
+  ),
+]
+  .map((name) => `android.hardware.${name}`)
+  .concat(
+    "app_widgets autofill credentials device_admin file_based_encryption midi picture_in_picture print webview"
+      .split(" ")
+      .map((name) => `android.software.${name}`),
+    "ADAPTIVE_CHARGING PIXEL_EXPERIENCE QUICK_TAP".split(" ").map((name) => `com.google.android.feature.${name}`),
+    "com.nxp.mifare",
+  );
+
 /** What the server would have saved after a morning of work, as its own JSON. */
 export function createDemoState(now: number, hostHash: string): object {
   const loan = (change: object): object => ({
@@ -167,7 +190,7 @@ function createPhone(
       sdk,
       gpu,
       abis: ["arm64-v8a"],
-      features: ["android.hardware.nfc", "android.hardware.camera", "android.hardware.fingerprint"],
+      features: DEMO_FEATURES,
       width: 1080,
       height: 2400,
       ram_mb: 7_600,

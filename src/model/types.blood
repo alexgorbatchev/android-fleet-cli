@@ -229,6 +229,9 @@ pub struct Loan {
     pub granted_at: u64 = 0
     pub renewed_at: u64
     pub ended_at: u64 = 0
+    /// When the owner took the phone into their own hands; 0 when they did not. The borrower's loan
+    /// is over from then on, but the phone is cleaned only once the owner is done with it.
+    pub taken_at: u64 = 0
     pub reason: str = ""
     /// Apps on the phone before the loan touched it. `None` until that list was read.
     pub baseline: Option<Vec<str>> = .None

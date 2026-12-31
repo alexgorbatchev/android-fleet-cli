@@ -4,7 +4,7 @@ description: Use when testing an Android app on a real phone or a fresh emulator
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-30 11:00
-  last_modified: 2026-12-31 06:22
+  last_modified: 2026-12-31 07:15
   status: current
 ---
 
@@ -39,6 +39,7 @@ Always end with `loan rm`, also after a failure, because others wait in line. Fi
 - A loan ends after 30 minutes, or 15 minutes after its last command. `loan inspect` shows the time left.
 - For longer, use `--limit 2h --why "..."` with `run` or `loan create`, or `loan extend <loan> 2h --why "..."`. The owner has to agree; the normal limit applies until then. Carry on meanwhile.
 - When the phone is unplugged mid-loan, `run` goes back in line by itself. Other commands fail with the reason; create a new loan.
+- The owner can watch the phone and take it over. Then `run` prints `STOP:`, other commands fail, and both say `the owner took over the phone`. Stop and tell the user; do not borrow another phone for the same work unless they ask.
 - An app that was on the phone before the loan cannot be replaced or removed.
 - Do not change accounts, the screen lock, Wi-Fi or developer options.
 
@@ -72,8 +73,9 @@ Use one for quick checks while working, for an Android version no phone has, or 
 
 `AGENT=1 android-fleet whoami` shows the server and name in use. When it says that this machine is not signed in:
 
-1. Run `AGENT=1 android-fleet login <address>`. It prints a link and a code, and waits up to 15 minutes.
+1. Run `AGENT=1 android-fleet login <address>`. It prints a link and a code, and waits up to 24 hours. The link stays good when the command is stopped.
 2. Give the user the link and the code, and ask them to approve it. Never approve it yourself.
+3. Once the user has approved it, run the same command again if it no longer runs. It goes on with the same link.
 
 A sandbox without a lasting home directory uses `ANDROID_FLEET_URL` and `ANDROID_FLEET_TOKEN` instead. The token is an access key that the user makes on the page. Never print it.
 

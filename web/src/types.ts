@@ -70,6 +70,8 @@ export interface ILoan {
   due_at: number;
   place: number;
   doing: string;
+  /** The owner has the phone in their own hands. */
+  taken: boolean;
 }
 
 interface IAsk {
@@ -146,6 +148,11 @@ export interface IFleetApi {
   pausePhone: (serial: string, isPaused: boolean) => Promise<IFleet>;
   removePhone: (serial: string) => Promise<IFleet>;
   takePicture: (serial: string) => Promise<IFleet>;
+  /** Hands a phone to the owner as it is. Ends the loan that has it. */
+  takeOver: (serial: string) => Promise<IFleet>;
+  sendGestures: (serial: string, gestures: IGesture[]) => Promise<void>;
+  /** Everything the server says about a phone's screen until `signal` ends it. */
+  watchPhone: (serial: string, signal: AbortSignal) => Promise<ByteStream>;
   endLoan: (loan: string) => Promise<IFleet>;
   answerLoan: (loan: string, isApproved: boolean) => Promise<IFleet>;
   answerSignIn: (code: string, isApproved: boolean, isOutside: boolean) => Promise<IFleet>;
@@ -160,6 +167,12 @@ export interface ILoanProps {
   loan: ILoan;
 }
 
+/** Of a component that shows one phone, and the loan that has it. */
+export interface IPhoneProps {
+  phone: IPhone;
+  loan?: ILoan;
+}
+
 /** Of a tab's content. */
 export interface IFleetPanelProps {
   fleet: IFleet;
@@ -172,6 +185,10 @@ export interface ILiveSnapshot<Data> {
 }
 
 export type Listener = () => void;
+export type Work = () => Promise<void>;
+export type Bytes = Uint8Array<ArrayBuffer>;
+export type ByteStream = ReadableStream<Uint8Array>;
+export type Check = () => boolean;
 
 export type Load<Data> = () => Promise<Data>;
 
@@ -204,4 +221,107 @@ export interface IVisibilitySource {
   readonly hidden: boolean;
   addEventListener: (type: "visibilitychange", listener: Listener) => void;
   removeEventListener: (type: "visibilitychange", listener: Listener) => void;
+}
+
+type GestureKind = "down" | "move" | "up" | "wheel" | "key" | "text";
+
+/** Something the owner does to a phone. A place is in the pixels of a video that is `w` by `h`. */
+export interface IGesture extends Partial<IPoint> {
+  kind: GestureKind;
+  /** Tells fingers apart. */
+  finger?: number;
+  w?: number;
+  h?: number;
+  /** How far a wheel was turned; up is positive. */
+  steps?: number;
+  /** Android's number for a key, and for the Shift and Control held with it. */
+  key?: number;
+  meta?: number;
+  text?: string;
+}
+
+export interface IKeyPress {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+}
+
+export type SendGestures = (gestures: IGesture[]) => Promise<void>;
+export type Act = (gesture: IGesture) => void;
+export type OnFailure = (error: unknown) => void;
+
+export interface IPoint {
+  x: number;
+  y: number;
+}
+
+export interface ISize {
+  width: number;
+  height: number;
+}
+
+/** What the server sends a page that watches a phone. */
+export type LiveMessage = { kind: "note"; note: ILiveNote } | { kind: "video"; packet: VideoPacket };
+
+/** Why there is no picture. */
+export type Trouble = string;
+
+interface ILiveNote {
+  trouble?: Trouble;
+}
+
+/** A piece of video. A change needs every piece since the last whole picture, which needs the settings. */
+export type VideoPacket = { kind: "size" } | { kind: "settings" | "key" | "change"; data: Uint8Array<ArrayBuffer> };
+
+export type MessageReader = (chunk: Uint8Array) => LiveMessage[];
+
+/** Where a video is drawn. */
+export interface ISurface {
+  canvas: HTMLCanvasElement | null;
+}
+
+export interface IPlayer {
+  take: (packet: VideoPacket) => void;
+  close: () => void;
+}
+
+export interface IPlayerEvents {
+  onShown: Listener;
+  onBroken: Listener;
+}
+
+export type PlayerFactory = (surface: ISurface, events: IPlayerEvents) => IPlayer;
+
+export interface ILiveVideoSnapshot {
+  state: "connecting" | "showing" | "failed";
+  /** What keeps the picture away; empty when nothing is known to. */
+  message: string;
+}
+
+export type Watch = (signal: AbortSignal) => Promise<ByteStream>;
+
+/** The live picture of one phone. It runs for as long as someone listens and looks. */
+export interface ILiveVideo {
+  getSnapshot: () => ILiveVideoSnapshot;
+  subscribe: (onChange: Listener) => Listener;
+  show: (canvas: HTMLCanvasElement | null) => void;
+  restart: () => void;
+}
+
+/** A row of the tree of features. */
+export interface IFeatureNode {
+  id: string;
+  name: string;
+  /** How many features it stands for, with everything inside it. */
+  count: number;
+  children: IFeatureNode[];
+}
+
+/** What the address that opened the page said. */
+export interface ILink {
+  /** The sign-in it is about. */
+  code?: string;
+  address: string;
 }

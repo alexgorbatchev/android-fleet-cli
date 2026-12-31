@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
 import type { IPhone } from "../../types";
-import { describePhone, formatSpan, shortenFeature } from "../formatUtils";
+import { describePhone, formatSpan } from "../formatUtils";
 
 test("words a length of time", () => {
   expect([4_000, 90_000, 3_600_000, 5_400_000].map(formatSpan)).toEqual(["4s", "2m", "1h", "1h 30m"]);
-});
-
-test("drops the prefix that features share", () => {
-  expect(shortenFeature("android.hardware.camera.front")).toBe("camera.front");
-  expect(shortenFeature("com.google.android.feature.PIXEL")).toBe("com.google.android.feature.PIXEL");
 });
 
 test("describes a phone by its serial number until it was read", () => {

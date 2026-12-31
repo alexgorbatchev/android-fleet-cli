@@ -95,7 +95,7 @@ export const entries: readonly IEntry[] = [
     code: "P02",
     name: "Phone picture",
     description:
-      "The last picture of the phone's screen, in the shape of that screen. Without one, a phone icon shows.",
+      "The last picture of the phone's screen, in the shape of that screen. Without one, a phone icon shows. While the phone is connected, it carries a play sign and opens the live view.",
     adjustments: [
       ["Size", "Beside the text now; it could be larger so that the screen can be read."],
       ["Age", "Not shown now; the card could say when the picture was taken."],
@@ -121,7 +121,7 @@ export const entries: readonly IEntry[] = [
     code: "P05",
     name: "Phone actions",
     description:
-      "The menu on each phone card for its details, a new picture, its name, pausing and removing. For an emulator it only has details and a new picture.",
+      "The menu on each phone card for its live view, details, a new picture, its name, pausing and removing. An emulator has no name to change and cannot be paused or removed.",
     adjustments: [["Reach", "All in the menu now; pausing could be a button on the card."]],
     keywords: "menu dots more pause resume rename remove details",
   },
@@ -148,7 +148,7 @@ export const entries: readonly IEntry[] = [
     code: "P08",
     name: "Phone details",
     description: "Everything an agent can ask a phone for, such as its Android version, graphics and features.",
-    adjustments: [["Features", "One long list now; common ones could come first."]],
+    adjustments: [["Features", "A tree by family now, with the hardware open; a field could search it."]],
     keywords: "serial model memory processor screen build facts specifications",
   },
   {
@@ -165,6 +165,36 @@ export const entries: readonly IEntry[] = [
       "Takes the place of the phone cards while the fleet is empty, with the button that opens the connect guide.",
     adjustments: [["Content", "One button now; the steps of the guide could show here directly."]],
     keywords: "empty state blank first start",
+  },
+  {
+    code: "P11",
+    name: "Live view",
+    description:
+      "The phone's screen as it is now, over the whole window. Watching changes nothing on the phone. Once you use it, your mouse, fingers and keyboard work on the picture.",
+    adjustments: [
+      ["Size", "Fills the window now; it could be a panel beside the phone cards."],
+      ["Surroundings", "Plain bars beside the picture now; it could have the outline of a phone."],
+    ],
+    keywords: "video stream mirror watch screen control remote",
+  },
+  {
+    code: "P12",
+    name: "Take over",
+    description:
+      "Says who has the phone and what for, and hands it to you as it is. The agent's loan ends and it is told why. A free phone offers Use this phone instead.",
+    adjustments: [["Question", "Asks once more before it ends an agent's loan; it could act at once."]],
+    keywords: "use phone control end loan hand",
+  },
+  {
+    code: "P13",
+    name: "Phone controls",
+    description:
+      "Back, Home, Recent and Power, a field for longer text, and Finish, which has the phone cleaned for the next borrower.",
+    adjustments: [
+      ["Labels", "Android's own signs with their names now; the signs alone would be narrower."],
+      ["More buttons", "Four now; volume or a screenshot could join them."],
+    ],
+    keywords: "navigation back home recent power type keyboard finish give back",
   },
   {
     code: "L01",

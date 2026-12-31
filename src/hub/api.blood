@@ -12,7 +12,7 @@ const LONGEST_JOB_MS: u64 = LOAN_MAX_MS
 const SILENT_MIN_MS: u64 = 10_000
 const SILENT_MAX_MS: u64 = 900_000
 
-const API_ROUTES: [str; 25] = [
+const API_ROUTES: [str; 26] = [
     "GET /api/cli/health",
     "POST /api/cli/sign-in",
     "POST /api/cli/sign-in/check",
@@ -38,14 +38,15 @@ const API_ROUTES: [str; 25] = [
     "POST /api/cli/host/loans/{id}/jobs/{n}/finish",
     "POST /api/cli/host/phones/{serial}",
     "PUT /api/cli/host/phones/{serial}/screen",
+    "POST /api/cli/host/phones/{serial}/video",
 ]
 
 /// The API on its own port.
-pub layer Api(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, place: Place): http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+pub layer Api(move hub: std.sync.Shared<std.sync.Mutex<Hub>>, move feeds: std.sync.Shared<std.sync.Mutex<Feeds>>, place: Place): http.App needs { Bell, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     fn routes(mut r: http.RouterBuilder) fails { http.RouteConflict } { add_routes(mut r, API_ROUTES)? }
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(answer) { return answer.into_json_error() }
-        Broker { hub, place: place.clone() }.answer_api(req) catch {
+        Broker { hub, feeds, place: place.clone() }.answer_api(req) catch {
             Refused { status, code, message } => http.Response.error_json(status, code, message),
             http.Answered { answer } => answer.into_json_error(),
             std.sys.IoError { .. } => http.Response.error_json(500, "disk", "The server could not use its storage."),
@@ -109,7 +110,7 @@ fn known_stream(name: str) -> str fails { Refused } {
 }
 
 fn Broker.answer_api(b: Broker, req: http.Request) -> http.Response
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError, std.os.Errno } {
+    needs { Bell, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError, std.os.Errno } {
     let now = now_ms()
     let route = API_ROUTES[req.route_id().to_u64()]
     match route {
@@ -194,7 +195,7 @@ fn Broker.answer_loan(b: Broker, route: str, req: http.Request, me: Access, now:
     let _ = b.with({ mut h => try h.state.fleet.renew(id, now) })
     match route {
         "GET /api/cli/loans/{id}" => {},
-        "DELETE /api/cli/loans/{id}" => b.change({ mut h => try h.state.fleet.end_loan(id, RETURNED, now) })?,
+        "DELETE /api/cli/loans/{id}" => b.change({ mut h => try h.state.fleet.give_back(id, now) })?,
         "POST /api/cli/loans/{id}/ask" => {
             let more = req.json<MoreTime>()?
             b.change({ mut h => try h.state.fleet.ask_longer(id, Ask { ms: more.ms, why: more.why.clone() }) })?
@@ -245,8 +246,14 @@ fn Broker.answer_phones(b: Broker, route: str, req: http.Request, me: Access, no
 
 fn Hub.loan_of(h: Hub, id: str, access: str) -> Option<LoanView> {
     let i = h.state.fleet.loan_at(id)?
-    if h.state.fleet.loans[i].access != access { return .None }
-    .Some(h.state.fleet.loan_view(h.state.fleet.loans[i]))
+    let l = h.state.fleet.loans[i].clone()
+    if l.access != access { return .None }
+    // For the borrower it is over, whatever the owner does with the phone.
+    if l.taken_at > 0 && !(l.state is .Ended) {
+        l.state = .Ended
+        l.ended_at = l.taken_at
+    }
+    .Some(h.state.fleet.loan_view(l))
 }
 
 fn Hub.serial_of(h: Hub, key: str) -> Option<str> {
@@ -295,14 +302,25 @@ fn Broker.manage_phone(b: Broker, req: http.Request, now: u64) needs { std.sys.F
 
 /// Requests from a machine that offers phones.
 fn Broker.answer_host(b: Broker, route: str, req: http.Request, me: Access, now: u64) -> http.Response
-    needs { std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError } {
+    needs { Bell, std.sys.Fs, std.sys.Stdio } fails { Refused, http.Answered, std.sys.IoError } {
     let id = text_param(req, 0)
     match route {
         "POST /api/cli/host/sync" => { return ok(b.sync(req.json<Sync>()?, me.name, now)) },
         "POST /api/cli/host/phones/{serial}" => {
             let found = req.json<Found>()?
             b.need_attached(id, me.name)?
+            if found.no_video.len() > 0 {
+                b.feed({ mut s => s.fail_feed(id, found.no_video) })
+                Bell.ring()
+            }
             b.change({ mut h => h.learn(id, found.clone()) })
+        },
+        "POST /api/cli/host/phones/{serial}/video" => {
+            b.need_attached(id, me.name)?
+            let in_hand = b.with({ mut h => h.state.fleet.in_hand(id) })
+            let cue = b.feed({ mut s => s.take_in(id, req.body_bytes(), in_hand, now) })
+            if !req.body_bytes().is_empty() { Bell.ring() }
+            return ok(cue)
         },
         "PUT /api/cli/host/phones/{serial}/screen" => {
             b.need_attached(id, me.name)?
@@ -330,6 +348,7 @@ fn Broker.answer_host(b: Broker, route: str, req: http.Request, me: Access, now:
 
 /// Takes in what a machine reports and tells it what to do next.
 fn Broker.sync(b: Broker, report: Sync, machine: str, now: u64) -> Orders needs { std.sys.Fs, std.sys.Stdio } {
+    let wanted = b.feed({ mut s => s.wanted() })
     let (orders, changed) = b.with({ mut h =>
         let before = h.state.fleet.clone()
         h.see(machine, report.attached, .Some(report.running.clone()), now)
@@ -341,6 +360,9 @@ fn Broker.sync(b: Broker, report: Sync, machine: str, now: u64) -> Orders needs 
         h.tick(now)
         let orders = Orders { errands: h.take_errands(machine), busy: h.state.fleet.busy_on(machine) }
         while h.state.fleet.take(machine, now) is .Some(job) { orders.jobs.push(job.clone()) }
+        for serial in wanted {
+            if h.state.fleet.phones.any({ p => p.serial == serial && p.machine == machine && p.link is .Online }) { orders.watched.push(serial.clone()) }
+        }
         for r in report.running {
             if h.state.fleet.stopping(r.loan, r.n) { orders.stop.push(r.clone()) }
         }

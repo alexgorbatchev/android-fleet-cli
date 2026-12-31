@@ -4,8 +4,30 @@ import { startDemo } from "./startDemo";
 
 type Scene = [name: string, open: (page: Page) => Promise<void>];
 
+async function watch(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Watch pixel-7a live" }).click();
+  await page.getByRole("dialog").getByText("Connecting…").waitFor({ state: "detached" });
+}
+
 const SCENES: Scene[] = [
   ["phones", async () => undefined],
+  ["live", watch],
+  [
+    "in-hand",
+    async (page) => {
+      // Only this page believes it, so that the other pictures stay as they are.
+      await page.route("**/api/fleet", async (route) => {
+        const response = await route.fetch();
+        const text = await response.text();
+        await route.fulfill({
+          response,
+          body: text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner"),
+        });
+      });
+      await watch(page);
+      await page.getByRole("button", { name: "Finish" }).waitFor();
+    },
+  ],
   ["loans", (page) => page.getByRole("tab", { name: "Loans" }).click()],
   [
     "loan",
@@ -33,7 +55,7 @@ const LOOKS = [
 ] as const;
 
 /** The pictures that the README shows. With a directory as argument, every picture is taken and put there. */
-const README_PICTURES = ["phones-light", "phones-dark", "loan-light", "loan-dark"];
+const README_PICTURES = ["phones-light", "phones-dark", "loan-light", "loan-dark", "live-light", "live-dark"];
 const directory = process.argv[2] ?? "../docs/images";
 const isWanted = (picture: string): boolean => process.argv[2] !== undefined || README_PICTURES.includes(picture);
 await mkdir(directory, { recursive: true });

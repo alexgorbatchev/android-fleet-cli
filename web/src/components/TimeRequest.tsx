@@ -32,7 +32,7 @@ export function TimeRequest({ loan, ask }: ITimeRequestProps): ReactElement {
             {loan.state === "active" && (
               <>
                 {" "}
-                The {span} count from the start of the loan. Without them, the phone is due back{" "}
+                The {span} count from the start of the loan. If you refuse, the phone is due back{" "}
                 <RelativeTime value={loan.due_at} />.
               </>
             )}

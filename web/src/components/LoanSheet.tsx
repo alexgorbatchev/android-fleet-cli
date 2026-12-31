@@ -37,6 +37,7 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
   const [isEnding, setIsEnding] = useState(false);
   const canEnd = loan.state !== "ended" && loan.state !== "cleaning";
   const isWaiting = loan.state === "waiting";
+  const texts = textsOf(loan);
   const facts = [
     { term: "Borrower", details: loan.owner },
     { term: "Phone", details: loan.phone || "None yet" },
@@ -44,7 +45,7 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
     { term: "Requested", details: <RelativeTime value={loan.created_at} /> },
     loan.granted_at > 0 &&
       loan.ended_at > 0 && { term: "Had it for", details: formatSpan(loan.ended_at - loan.granted_at) },
-    loan.state === "active" && { term: "Due back", details: <RelativeTime value={loan.due_at} /> },
+    loan.state === "active" && loan.due_at > 0 && { term: "Due back", details: <RelativeTime value={loan.due_at} /> },
   ].filter((fact) => fact !== false);
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
@@ -74,7 +75,7 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
             <SheetFooter>
               <Button variant="destructive" onClick={() => setIsEnding(true)}>
                 <CircleStopIcon aria-hidden="true" data-icon="inline-start" />
-                {isWaiting ? "Take out of line" : "End loan"}
+                {texts.end}
               </Button>
             </SheetFooter>
           </div>
@@ -82,13 +83,9 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
         <ConfirmationDialog
           open={isEnding}
           onOpenChange={setIsEnding}
-          title={isWaiting ? "Take it out of line?" : "End this loan?"}
-          description={
-            isWaiting
-              ? "The borrower is told that you ended its request."
-              : "Whatever is running stops, the borrower is told that you ended it, and the phone is cleaned."
-          }
-          confirmLabel={isWaiting ? "Take out of line" : "End loan"}
+          title={texts.title}
+          description={texts.description}
+          confirmLabel={texts.end}
           confirmIcon={<CircleStopIcon aria-hidden="true" data-icon="inline-start" />}
           onConfirm={() => change((api) => api.endLoan(loan.id))}
           renderError={RequestError.messageOf}
@@ -96,4 +93,29 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
       </SheetContent>
     </Sheet>
   );
+}
+
+interface IEndTexts {
+  end: string;
+  title: string;
+  description: string;
+}
+
+/** What ending means at this point. */
+function textsOf({ state, taken: isTaken }: ILoan): IEndTexts {
+  if (state === "waiting") {
+    return {
+      end: "Take out of line",
+      title: "Take it out of line?",
+      description: "The borrower is told that you ended its request.",
+    };
+  }
+  if (isTaken) {
+    return { end: "Finish", title: "Finish using the phone?", description: "It is cleaned and can be borrowed again." };
+  }
+  return {
+    end: "End loan",
+    title: "End this loan?",
+    description: "Whatever is running stops, the borrower is told that you ended it, and the phone is cleaned.",
+  };
 }

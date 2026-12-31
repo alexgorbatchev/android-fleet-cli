@@ -13,6 +13,7 @@
 - **Makes emulators on request**: `--emulator 17` starts a new Android 17 emulator for one borrower and deletes it afterwards. A borrower gets one only when it asks for one.
 - **Returns phones clean**: apps and files a borrower added are removed, and common display settings are reset. Apps that were already on the phone stay, and a borrower cannot replace them.
 - **Shows what is going on**: a page lists phones, loans, and everything each loan did, and is where you approve sign-ins and longer loans.
+- **Shows phones live**: open a phone on the page to watch its screen while an agent uses it, or take it over and use it with your own mouse, fingers and keyboard.
 
 # How It Works
 
@@ -21,6 +22,7 @@
 - A new phone shows up on the page, and is lent out only after you add it and give it a name.
 - An agent signs in once per machine. You approve it on the page after comparing a short code.
 - The agent borrows a phone, works with it through `android-fleet`, and returns it. The service cleans the phone, and the next in line gets it.
+- You can watch any connected phone on the page. **Take over** ends the agent's loan, tells it why, and gives you the phone as it is. **Finish** has it cleaned for the next borrower.
 
 # How it Really Works
 
@@ -30,6 +32,10 @@
 - Phones are lent with a battery of at least 15% and at most 43 °C.
 - Only phones on a USB cable are offered. Phones connected over Wi-Fi and emulators that you started yourself are left alone.
 - A machine runs emulators only when you set it up with `--emulators`, and never more at once than you allow. The first loan of an Android version starts it from nothing and saves its state, which takes minutes. Later loans start from a copy of that state, and nothing they change is kept.
+- A phone sends video only while its live view is open, at up to 30 pictures a second and 1280 pixels on the longer side. Screens that an app protects against screenshots stay black.
+- Live video comes from the phone-side program of [scrcpy](https://github.com/Genymobile/scrcpy) (Apache License 2.0). Each machine downloads it once, checks it, and copies it to the phone while someone watches.
+- A phone you took over goes back by itself 10 minutes after you stop looking at it. Text you type on it that has no key on a phone, such as `é`, goes through the phone's clipboard.
+- The live view needs a browser that can decode H.264 video with WebCodecs, such as a current Chrome, Edge, Firefox or Safari, and an `https` address.
 - An emulator's graphics are drawn by the processor. Apps look right but animate slowly, so measure speed on a real phone.
 - Cloud agents and access keys only get phones that are online but cannot reach your home network. The service checks this from the phone itself, and takes a phone back when that changes.
 - A phone that could not be cleaned is not lent again until you resume it or plug it in again.
@@ -60,7 +66,7 @@ Run the server where every machine can reach it:
 docker run -d -v fleet:/data -e ANDROID_FLEET_PUBLIC_URL=https://fleet.example.com ghcr.io/alexgorbatchev/android-fleet
 ```
 
-Send `/api/cli/` to port 7801 without the proxy, because machines and the command line sign in with their own tokens. Send everything else to port 7800 through the proxy.
+Send `/api/cli/` to port 7801 without the proxy, because machines and the command line sign in with their own tokens. Send everything else to port 7800 through the proxy. The proxy must pass answers on as they arrive, without collecting them first, or the live view stays empty.
 
 Then, on each machine with phones:
 
@@ -106,6 +112,11 @@ android-fleet loan rm "$loan"
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/loan-dark.png">
   <img alt="A loan on the page, with the steps that ran on the phone and the output of a failed test" src="docs/images/loan-light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-dark.png">
+  <img alt="The live view of a phone that an agent is using, with a button to take it over" src="docs/images/live-light.png">
 </picture>
 
 # Options & Flags
@@ -171,6 +182,8 @@ Every command prints its options with `--help`.
 | :--- | :--- | :--- | :--- |
 | `--name <name>` | | the host name | Name shown for this sign-in |
 | `--no-browser` | | `false` | Print the approval link without opening a browser |
+
+The approval link works for 24 hours. If you stop the command, run it again to go on with the same link.
 
 `android-fleet logout`
 

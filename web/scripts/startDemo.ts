@@ -10,6 +10,7 @@ import {
   DEMO_RUNNING,
 } from "./createDemoState";
 import { drawScreens } from "./drawScreens";
+import { playVideos } from "./playVideos";
 
 interface IDemo {
   url: string;
@@ -26,7 +27,8 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
   const now = Date.now();
   await Bun.write(join(home, "state.json"), JSON.stringify(createDemoState(now, sha256(HOST_TOKEN))));
   await Bun.write(join(home, "loans/demo-run/2.out"), DEMO_OUTPUT);
-  for (const [name, picture] of await drawScreens()) await Bun.write(join(home, name), picture);
+  const { pictures, video } = await drawScreens();
+  for (const [name, picture] of pictures) await Bun.write(join(home, name), picture);
 
   const server = Bun.spawn(
     [program, "server", "run", "--data-dir", home, "--public-url", url].concat([
@@ -37,11 +39,17 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
     ]),
     { stdout: "ignore", stderr: "inherit" },
   );
+  const host = `http://127.0.0.1:${apiPort}/api/cli/host`;
+  const headers = { authorization: `Bearer ${HOST_TOKEN}` };
+  const videos = playVideos(
+    (serial, packets) => fetch(`${host}/phones/${serial}/video`, { method: "POST", headers, body: packets }),
+    video,
+  );
   // A machine has to report its phones, or the server takes it for unplugged.
   const report = async (): Promise<void> => {
-    await fetch(`http://127.0.0.1:${apiPort}/api/cli/host/sync`, {
+    const answer = await fetch(`${host}/sync`, {
       method: "POST",
-      headers: { authorization: `Bearer ${HOST_TOKEN}`, "content-type": "application/json" },
+      headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({
         version: "0.1.0",
         attached: DEMO_ATTACHED,
@@ -50,6 +58,7 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
         emulators_up: DEMO_EMULATORS_UP,
       }),
     }).catch(() => undefined);
+    if (answer?.ok) videos.show((await answer.json()).watched ?? []);
   };
   const reports = setInterval(() => void report(), 1_000);
   const proxy = Bun.serve({
@@ -64,6 +73,8 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
         headers,
         body: request.body,
         decompress: false,
+        // A page that closes a video must reach the server.
+        signal: request.signal,
       });
     },
   });
@@ -73,6 +84,7 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
     url,
     async stop() {
       clearInterval(reports);
+      videos.show([]);
       await proxy.stop(true);
       server.kill();
       await server.exited;

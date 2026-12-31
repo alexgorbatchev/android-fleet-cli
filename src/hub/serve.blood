@@ -20,36 +20,43 @@ pub fn serve(s: Serving) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.
     fails { std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
     let hub = std.sync.Shared.new_mutex(Hub.load(s.place.dir)?)
     defer std.sync.Shared.release_mutex(move hub)
-    let b = Broker { hub, place: s.place.clone() }
+    let feeds = std.sync.Shared.new_mutex(Feeds {})
+    defer std.sync.Shared.release_mutex(move feeds)
+    let b = Broker { hub, feeds, place: s.place.clone() }
     let address: u32 = if s.address == "127.0.0.1" { http.LOOPBACK } else { http.ANY_ADDR }
-    let options = http.ServeOptions { config: http.Config { max_body: PIECE, max_head: HEAD, max_headers: HEADER_LINES }, tick_ms: .Some(1_000) }
+    let config = http.Config { max_body: PIECE, max_head: HEAD, max_headers: HEADER_LINES }
     let api = http.listen_on(address, s.api_port)?
     defer std.sys.Fs.close_quiet(move api)
-    let pages = http.listen_on(address, s.page_port)?
-    defer std.sys.Fs.close_quiet(move pages)
     let signals = std.sys.Signals.open([.Term, .Int])?
     defer std.sys.SignalWatcher.close(move signals)?
+    let (pages, door) = http.BoundServer.bind(http.ServerConfig { addr: address, port: s.page_port, config, tick_ms: .Some(1_000), drain_ms: 1_000 })?
+    defer door.release()
     let stop = std.sync.Atomic.new(false)
     scope {
-        let page = fork {
+        let machines = fork {
             let own = hub.share()
-            provide { Page(move own, s.place.clone()) } {
+            let fed = feeds.share()
+            provide { Bell.Of(door), Api(move own, move fed, s.place.clone()) } {
                 try {
-                    http.serve_on(pages, options) { _ => if stop.load(.Acquire) { .Stop } else { .Continue } }?
+                    http.serve_on(api, http.ServeOptions { config, tick_ms: .Some(1_000) }) { _ =>
+                        b.tick(now_ms())
+                        if stop.load(.Acquire) { .Stop } else { .Continue }
+                    }?
                 } catch {
-                    std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The page stopped: ${kind.message()}"),
-                    _ => std.sys.Stdio.eprintln("The page's routes clash."),
+                    std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The machines' API stopped: ${kind.message()}"),
+                    _ => std.sys.Stdio.eprintln("The machines' routes clash."),
                 }
+                // Without it the page would show a fleet that no longer moves.
+                door.shutdown()
             }
         }
-        defer page.join_ok()
+        defer machines.join_ok()
         defer stop.store(true, .Release)
         let own = hub.share()
-        provide { Api(move own, s.place.clone()) } {
-            http.serve_on_signals(api, signals, options) { _ =>
-                b.tick(now_ms())
-                .Continue
-            }?
+        let shown = feeds.share()
+        let streamed = feeds.share()
+        provide { Page(move own, move shown, s.place.clone()), Screens(move streamed), http.WorkerLane.None, http.PipeLane.None, http.SseHub.None, http.Ticker.None } {
+            pages.run_on_signals(signals)?
         }
     }
 }

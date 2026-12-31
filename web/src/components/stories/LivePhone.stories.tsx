@@ -1,0 +1,41 @@
+import type { Meta, StoryObj } from "@storybook/react";
+import { expect, fn, screen, waitFor, within } from "storybook/test";
+import { LivePhone } from "../LivePhone";
+import { factory_loan, factory_phone, fixture_api, fixture_refusingApi } from "./fixtures";
+import { withApi } from "./helpers";
+
+const meta: Meta<typeof LivePhone> = {
+  component: LivePhone,
+  title: "android-fleet-dashboard/components/LivePhone",
+  args: { isOpen: true, onOpenChange: fn() },
+  decorators: [withApi(fixture_api)],
+};
+
+export default meta;
+
+type Story = StoryObj<typeof LivePhone>;
+
+export const Watching: Story = {
+  args: { phone: factory_phone({ status: "On loan", tone: "busy" }), loan: factory_loan() },
+  play: async ({ args, userEvent }) => {
+    const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
+    await waitFor(() => expect(dialog.getByRole("img", { name: "Live screen of pixel-7a" })).toBeVisible());
+    await waitFor(() => expect(dialog.queryByText("Connecting…")).toBeNull());
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await expect(args.onOpenChange).toHaveBeenCalled();
+  },
+};
+
+export const LostWhileInHand: Story = {
+  args: {
+    phone: factory_phone({ status: "Used by the owner", tone: "busy" }),
+    loan: factory_loan({ taken: true, due_at: 0 }),
+  },
+  decorators: [withApi(fixture_refusingApi)],
+  play: async ({ userEvent }) => {
+    const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
+    await waitFor(() => expect(dialog.getByRole("application", { name: /Screen of pixel-7a/ })).toBeVisible());
+    await userEvent.click(dialog.getByRole("button", { name: "Back" }));
+    await expect(await dialog.findByRole("alert")).toHaveTextContent("Take over the phone before you use it.");
+  },
+};

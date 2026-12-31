@@ -62,7 +62,7 @@ export function ConnectGuide({ newPhones, isOpen, onOpenChange }: IConnectGuideP
     },
     {
       title: "Trust the machine",
-      description: "On the phone, choose Always allow from this computer, and tap Allow.",
+      description: "On the phone, choose “Always allow from this computer” and tap “Allow”.",
       isDone: isTrusted,
     },
   ];
