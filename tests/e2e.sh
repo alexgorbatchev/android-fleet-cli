@@ -170,7 +170,12 @@ until_ok grep -aq 'settings.*whole picture' "$work/seen"
 key='{"gestures":[{"kind":"key","key":4}]}'
 code=$(curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-user: owner' -H 'x-android-fleet: 1' -d "$key" "$phone/gestures")
 [ "$code" = 409 ] || fail "the owner's hands on a borrowed phone: $code"
+# The borrower only looks again once its command was stopped, and must still learn who stopped it.
+kill -STOP $held
 owner -o /dev/null -X POST "$phone/take-over"
+stopped() { owner "http://127.0.0.1:$page/api/loans/$loan" | grep -q "It was stopped."; }
+until_ok stopped
+kill -CONT $held
 wait $held && fail "the borrower's work should have been stopped"
 grep -q 'the owner took over the phone' "$work/taken.log" || fail "the borrower was not told why: $(cat "$work/taken.log")"
 owner -o /dev/null -d "$key" "$phone/gestures"

@@ -74,8 +74,11 @@ fn Server.do_job(s: Server, id: str, title: str, move work: Work, timeout_ms: u6
         let loan = s.loan(id)?
         let job = loan.jobs[n].clone()
         if live { s.show_output(id, n, mut read)? }
+        // A job without a result was cut off, and the loan knows why.
+        if loan.state is .Cleaning | .Ended && job.exit_code is .None {
+            fail Stop { code: NO_PHONE, message: "The loan ended: ${loan.reason}." }
+        }
         if job.state is .Done { return job }
-        if loan.state is .Ended { fail Stop { code: NO_PHONE, message: "The loan ended: ${loan.reason}." } }
         std.sys.Clock.sleep(std.time.millis(ASK_EVERY_MS))
     }
 }
