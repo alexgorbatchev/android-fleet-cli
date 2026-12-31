@@ -170,7 +170,7 @@ export const entries: readonly IEntry[] = [
     code: "P11",
     name: "Live view",
     description:
-      "The phone's screen as it is now, over the whole window. Its name and status share a line when there is room. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
+      "The phone's screen fills the space below a slim header with its name, status and available action. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
     adjustments: [
       ["Size", "Fills the window now; it could be a panel beside the phone cards."],
       ["Surroundings", "Plain bars beside the picture now; it could have the outline of a phone."],
@@ -189,10 +189,10 @@ export const entries: readonly IEntry[] = [
     code: "P13",
     name: "Phone controls",
     description:
-      "Back, Home, Recent, Power, Type and Finish share one row. Type opens the field for sending text. Finish opens the return confirmation.",
+      "Back, Home, Recent, Power and Type appear when the phone is in your hands. Type opens the field for sending text.",
     adjustments: [
-      ["Labels", "Navigation and typing use icons, and Finish has a text label."],
-      ["Placement", "Fills the width below the screen on phones and the side panel on wide displays."],
+      ["Labels", "Icons with tooltips now; the labels could always be visible."],
+      ["Placement", "A row below the picture on narrow displays and a strip beside it on wide displays."],
     ],
     keywords: "navigation back home recent power type keyboard finish give back",
   },
@@ -208,7 +208,7 @@ export const entries: readonly IEntry[] = [
     code: "P15",
     name: "Typing on the phone",
     description:
-      "Choose Type to show the text field. Send enters the text on the phone. Collapse the field with Hide typing.",
+      "Choose Type to open and focus the text field. Send enters the text on the phone. Hide typing keeps your draft.",
     adjustments: [["Visibility", "Hidden until you choose Type."]],
     keywords: "type text send keyboard",
   },
@@ -216,9 +216,17 @@ export const entries: readonly IEntry[] = [
     code: "P16",
     name: "Finish using the phone",
     description:
-      "Opens from Finish. The confirmation explains cleanup and the automatic return after closing the live view.",
+      "Opens from Finish in the header. The confirmation explains cleanup and the automatic return after closing the live view.",
     adjustments: [["Timing", "Cleanup starts when you confirm or 10 minutes after you close the live view."]],
     keywords: "return cleanup release cancel confirmation",
+  },
+  {
+    code: "P17",
+    name: "Live control error",
+    description:
+      "Appears just below the live view header when a phone action fails. Dismiss it with the close button on the strip.",
+    adjustments: [["Visibility", "Stays in view until you dismiss it."]],
+    keywords: "alert error gesture command failed",
   },
   {
     code: "L01",

@@ -42,8 +42,8 @@ export function PhoneCard({ phone, loan }: IPhoneProps): ReactElement {
               onClick={watch}
             >
               <PhonePicture phone={phone} />
-              <span className="absolute end-1 bottom-1 rounded-full border border-border bg-background/90 p-1.5 text-foreground">
-                <PlayIcon aria-hidden="true" size={16} />
+              <span className="absolute end-1 bottom-1 rounded-full border border-border bg-background/90 p-1 text-foreground">
+                <PlayIcon aria-hidden="true" size={12} />
               </span>
             </button>
           ) : (

@@ -1,19 +1,16 @@
-import { useId, useState, type FormEvent, type ReactElement } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import {
   ChevronLeftIcon,
   CircleIcon,
-  HandIcon,
   KeyboardIcon,
   PowerIcon,
   SendHorizontalIcon,
   SquareIcon,
+  type LucideIcon,
 } from "lucide-react";
 import {
   Button,
-  ButtonGroup,
-  ConfirmationDialog,
-  Field,
-  FieldLabel,
   Input,
   Spinner,
   Stack,
@@ -21,15 +18,24 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  useMediaQuery,
 } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
-import { useFleetActions } from "../hooks/useFleetActions";
-import { RequestError } from "../lib/RequestError";
-import type { Act, IPhoneProps, Work } from "../types";
+import type { Act, ILoan } from "../types";
 
-interface ILiveControlsProps extends IPhoneProps {
+interface ILiveControlsProps {
+  loan?: ILoan;
   act: Act;
-  onFailure: (message: string | undefined) => void;
+  /** The phone's picture, which the controls sit next to. */
+  children: ReactNode;
+}
+
+interface IControlProps {
+  label: string;
+  Icon: LucideIcon;
+  onClick: () => void;
+  /** The part of the page that the button shows and hides. */
+  reveals?: { id: string; isShown: boolean };
 }
 
 const BUTTONS = [
@@ -39,32 +45,22 @@ const BUTTONS = [
   { label: "Power", key: PHONE_KEYS.power, Icon: PowerIcon },
 ];
 
-/** Takes a phone out of an agent's hands, and stands in for the buttons a picture does not have. */
-export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps): ReactElement {
-  const { api, change } = useFleetActions();
-  const id = useId();
-  const formId = `${id}-typing`;
+/**
+ * Stands in for the buttons that a picture of a phone does not have. They take a bar under the picture in a narrow
+ * view, and room that is free anyway, right beside it, in a wide one.
+ */
+export function LiveControls({ loan, act, children }: ILiveControlsProps): ReactElement {
+  const formId = useId();
+  const field = useRef<HTMLInputElement>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [text, setText] = useState("");
-  const [isBusy, setIsBusy] = useState(false);
-  const [isAsking, setIsAsking] = useState(false);
-  const [isFinishing, setIsFinishing] = useState(false);
-  const typeLabel = isTyping ? "Hide typing" : "Type";
+  const isInHand = loan?.taken === true && loan.state === "active";
+  const isGettingReady = loan?.taken === true && loan.state !== "active";
 
-  const takeOver = async (): Promise<void> => {
-    await change((server) => server.takeOver(phone.serial));
-    act({ kind: "key", key: PHONE_KEYS.wake });
-  };
-  const run = async (work: Work): Promise<void> => {
-    setIsBusy(true);
-    onFailure(undefined);
-    try {
-      await work();
-    } catch (error) {
-      onFailure(RequestError.messageOf(error));
-    } finally {
-      setIsBusy(false);
-    }
+  const toggleTyping = (): void => {
+    // A phone's browser opens its keyboard only for a field that gets the focus within the tap itself.
+    flushSync(() => setIsTyping(!isTyping));
+    if (!isTyping) field.current?.focus();
   };
   const send = (event: FormEvent): void => {
     event.preventDefault();
@@ -72,92 +68,82 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
     setText("");
   };
 
-  if (!loan?.taken) {
-    return (
-      <Stack align="start" data-testid="LiveControls">
-        <Button loading={isBusy} onClick={() => (loan ? setIsAsking(true) : void run(takeOver))}>
-          <HandIcon aria-hidden="true" data-icon="inline-start" />
-          {loan ? "Take over" : "Use this phone"}
-        </Button>
-        <ConfirmationDialog
-          open={isAsking}
-          onOpenChange={setIsAsking}
-          title={`Take over ${phone.name}?`}
-          description={`This ends ${loan?.owner ?? "the borrower"}’s loan. You get the phone as it is now.`}
-          confirmLabel="Take over"
-          confirmIcon={<HandIcon aria-hidden="true" data-icon="inline-start" />}
-          onConfirm={takeOver}
-          renderError={RequestError.messageOf}
-        />
-      </Stack>
-    );
-  }
-  if (loan.state !== "active") {
-    return (
-      <Stack direction="horizontal" gap="control" align="center" role="status" data-testid="LiveControls">
-        <Spinner aria-hidden="true" />
-        <Text size="sm">Getting the phone ready for you…</Text>
-      </Stack>
-    );
-  }
   return (
-    <Stack gap="control" data-testid="LiveControls">
-      <Stack direction="horizontal" gap="control" role="group" aria-label="Phone controls">
-        <div className="min-w-0 flex-1">
-          <ButtonGroup aria-label="Navigation and typing" layout="equal" size="lg">
-            {BUTTONS.map(({ label, key, Icon }) => (
-              <Tooltip key={label}>
-                <TooltipTrigger
-                  render={<Button variant="outline" aria-label={label} onClick={() => act({ kind: "key", key })} />}
-                >
-                  <Icon aria-hidden="true" />
-                </TooltipTrigger>
-                <TooltipContent>{label}</TooltipContent>
-              </Tooltip>
-            ))}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant={isTyping ? "secondary" : "outline"}
-                    aria-label={typeLabel}
-                    aria-expanded={isTyping}
-                    aria-controls={formId}
-                    onClick={() => setIsTyping((previous) => !previous)}
-                  />
-                }
-              >
-                <KeyboardIcon aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent>{typeLabel}</TooltipContent>
-            </Tooltip>
-          </ButtonGroup>
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="LiveControls">
+      <div className="relative isolate min-h-0 flex-1 [container-type:size]">
+        <div className="grid size-full grid-rows-[minmax(0,1fr)_auto] bg-muted @xl:grid-cols-[1fr_auto_1fr] @xl:grid-rows-1">
+          <div className="min-h-0 min-w-0 @xl:col-start-2">{children}</div>
+          {isInHand && (
+            <div
+              className="z-10 grid auto-cols-fr grid-flow-col justify-items-center border-t border-border bg-popover p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:justify-self-start @xl:border-e @xl:border-b"
+              role="group"
+              aria-label="Phone controls"
+            >
+              {BUTTONS.map(({ label, key, Icon }) => (
+                <Control key={label} label={label} Icon={Icon} onClick={() => act({ kind: "key", key })} />
+              ))}
+              <Control
+                label={isTyping ? "Hide typing" : "Type"}
+                Icon={KeyboardIcon}
+                onClick={toggleTyping}
+                reveals={{ id: formId, isShown: isTyping }}
+              />
+            </div>
+          )}
         </div>
-        <Button size="lg" onClick={() => setIsFinishing(true)}>
-          Finish
-        </Button>
-      </Stack>
-      <ConfirmationDialog
-        open={isFinishing}
-        onOpenChange={setIsFinishing}
-        title={`Finish using ${phone.name}?`}
-        description="The phone will be available to borrow after cleanup removes apps and files added since it was last free. Cleanup also starts 10 minutes after you close the live view."
-        confirmLabel="Finish"
-        onConfirm={() => change(() => api.endLoan(loan.id))}
-        renderError={RequestError.messageOf}
-      />
-      <form id={formId} hidden={!isTyping} onSubmit={send}>
-        <Field>
-          <FieldLabel htmlFor={id}>Type on the phone</FieldLabel>
-          <Stack direction="horizontal" gap="control">
-            <Input id={id} value={text} onChange={(event) => setText(event.target.value)} autoComplete="off" />
+        {isGettingReady && (
+          <div
+            className="absolute inset-x-0 bottom-0 flex justify-center border-t border-border bg-popover p-2"
+            role="status"
+          >
+            <Stack direction="horizontal" gap="control" align="center">
+              <Spinner aria-hidden="true" />
+              <Text size="sm">Getting the phone ready for you…</Text>
+            </Stack>
+          </div>
+        )}
+      </div>
+      {isInHand && (
+        <form id={formId} className="shrink-0 border-t border-border bg-popover p-2" hidden={!isTyping} onSubmit={send}>
+          <div className="mx-auto flex max-w-xl items-center gap-2">
+            <Input
+              ref={field}
+              aria-label="Type on the phone"
+              placeholder="Type on the phone"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              autoComplete="off"
+            />
             <Button type="submit" variant="outline" disabled={!text}>
               <SendHorizontalIcon aria-hidden="true" data-icon="inline-start" />
               Send
             </Button>
-          </Stack>
-        </Field>
-      </form>
-    </Stack>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Control({ label, Icon, onClick, reveals }: IControlProps): ReactElement {
+  const isWide = useMediaQuery("(min-width: 36rem)");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            aria-expanded={reveals?.isShown}
+            aria-controls={reveals?.id}
+            onClick={onClick}
+          />
+        }
+      >
+        <Icon aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side={isWide ? "right" : "top"}>{label}</TooltipContent>
+    </Tooltip>
   );
 }

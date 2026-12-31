@@ -41,13 +41,14 @@
     "src/components/LoanSheet.tsx#<ConfirmationDialog": "3d84e5c27e95"
   },
   "P01": {
-    "src/components/PhoneCard.tsx": "2aeffe6500fa"
+    "src/components/PhoneCard.tsx": "501760cba6fa"
   },
   "P02": {
-    "src/components/PhonePicture.tsx": "096905cfb856"
+    "src/components/PhonePicture.tsx": "096905cfb856",
+    "src/components/PhoneCard.tsx#<PlayIcon": "f25a4e32836e"
   },
   "P03": {
-    "src/components/ToneLabel.tsx": "e9bfb5185efe",
+    "src/components/ToneLabel.tsx": "2a5d870356e0",
     "src/components/PhoneCard.tsx#function iconOf": "d7882e61a5b5"
   },
   "P04": {
@@ -72,23 +73,26 @@
     "src/components/PhonesPanel.tsx#<EmptyState": "132fa70f1544"
   },
   "P11": {
-    "src/components/LivePhone.tsx": "124ea1d0ecc4",
-    "src/components/LiveScreen.tsx": "5ee3f3d4cd9c"
+    "src/components/LivePhone.tsx": "98c567a0b672",
+    "src/components/LiveScreen.tsx": "28cd95c0eaca"
   },
   "P12": {
-    "src/components/LiveControls.tsx#if (!loan?.taken)": "39a3f819f5d6"
+    "src/components/LiveHandover.tsx#if (!loan?.taken)": "bd28dc1dde51"
   },
   "P13": {
-    "src/components/LiveControls.tsx#<ButtonGroup": "6cbac79fb536"
+    "src/components/LiveControls.tsx#aria-label=\"Phone controls\"": "c40173299148"
   },
   "P14": {
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "P15": {
-    "src/components/LiveControls.tsx#<form id={formId}": "c60516536583"
+    "src/components/LiveControls.tsx#<form id={formId}": "f3f6e834a85c"
   },
   "P16": {
-    "src/components/LiveControls.tsx#open={isFinishing}": "a27a3790b85a"
+    "src/components/LiveHandover.tsx#open={isFinishing}": "a27a3790b85a"
+  },
+  "P17": {
+    "src/components/LivePhone.tsx#{failure &&": "0ed851924421"
   },
   "R01": {
     "src/components/SignInRequest.tsx": "4a98bb964c8b"

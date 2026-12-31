@@ -36,8 +36,12 @@ export const LostWhileInHand: Story = {
   decorators: [withApi(fixture_refusingApi)],
   play: async ({ userEvent }) => {
     const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
-    await waitFor(() => expect(dialog.getByRole("application", { name: /Screen of pixel-7a/ })).toBeVisible());
+    const phone = dialog.getByRole("application", { name: /Screen of pixel-7a/ });
+    await waitFor(() => expect(phone).toHaveFocus());
     await userEvent.click(dialog.getByRole("button", { name: "Back" }));
-    await expect(await dialog.findByRole("alert")).toHaveTextContent("Take over the phone before you use it.");
+    const alert = await dialog.findByRole("alert");
+    await expect(alert).toHaveTextContent("Take over the phone before you use it.");
+    await userEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+    await expect(dialog.queryByRole("alert")).toBeNull();
   },
 };

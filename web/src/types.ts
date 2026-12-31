@@ -185,7 +185,6 @@ export interface ILiveSnapshot<Data> {
 }
 
 export type Listener = () => void;
-export type Work = () => Promise<void>;
 export type Bytes = Uint8Array<ArrayBuffer>;
 export type ByteStream = ReadableStream<Uint8Array>;
 export type Check = () => boolean;

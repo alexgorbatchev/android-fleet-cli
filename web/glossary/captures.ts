@@ -168,8 +168,8 @@ const config: IGlossaryConfig = {
 
     P01: { source: "src/components/PhoneCard.tsx", target: 'role=region[name="pixel-7a"]', spotlight: true },
     P02: {
-      source: "src/components/PhonePicture.tsx",
-      target: 'role=region[name="pixel-9"] >> data-testid=PhonePicture',
+      source: ["src/components/PhonePicture.tsx", "src/components/PhoneCard.tsx#<PlayIcon"],
+      target: 'role=button[name="Watch pixel-9 live"]',
       spotlight: true,
     },
     P03: {
@@ -213,13 +213,13 @@ const config: IGlossaryConfig = {
       prepare: watchStill,
     },
     P12: {
-      source: "src/components/LiveControls.tsx#if (!loan?.taken)",
-      target: "data-testid=LiveControls",
+      source: "src/components/LiveHandover.tsx#if (!loan?.taken)",
+      target: 'role=button[name="Take over"]',
       spotlight: true,
       prepare: watch,
     },
     P13: {
-      source: "src/components/LiveControls.tsx#<ButtonGroup",
+      source: 'src/components/LiveControls.tsx#aria-label="Phone controls"',
       target: 'role=group[name="Phone controls"]',
       spotlight: true,
       viewport: { width: 390, height: 650 },
@@ -248,11 +248,23 @@ const config: IGlossaryConfig = {
       },
     },
     P16: {
-      source: "src/components/LiveControls.tsx#open={isFinishing}",
+      source: "src/components/LiveHandover.tsx#open={isFinishing}",
       target: 'role=alertdialog[name="Finish using pixel-7a?"]',
       prepare: async (page) => {
         await useIt(page);
         await click("button", "Finish")(page);
+      },
+    },
+
+    P17: {
+      source: "src/components/LivePhone.tsx#{failure &&",
+      target: "role=dialog >> role=alert",
+      spotlight: true,
+      viewport: NARROW,
+      prepare: async (page) => {
+        await wholePage(page).route("**/api/phones/*/gestures", (route) => route.abort());
+        await useIt(page);
+        await click("button", "Back")(page);
       },
     },
 

@@ -12,11 +12,13 @@ import { RotateCcwIcon } from "lucide-react";
 import { Button, Spinner, Stack, Text } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
 import { gestureOfKey, isInside, keepInside, placeInPicture } from "../lib/gestureUtils";
-import type { Act, IGesture, ILiveVideo, IPoint } from "../types";
+import type { Act, IGesture, ILiveVideo, IPoint, ISize } from "../types";
 
 interface ILiveScreenProps {
   name: string;
   video: ILiveVideo;
+  /** The size of the phone's screen, which keeps its place until the first picture. */
+  shape?: ISize | null;
   /** Passes on what the owner does; missing while they only watch. */
   act?: Act;
   canUsePhone?: boolean;
@@ -27,6 +29,7 @@ type ScreenEvent = MouseEvent<HTMLCanvasElement>;
 /** How far a wheel moves for one of the phone's steps, in pixels. */
 const WHEEL_STEP = 60;
 const FINGERS = 10;
+const USUAL_SHAPE: ISize = { width: 9, height: 20 };
 const SCREEN_STATUS = {
   connecting: "Connecting…",
   waiting: "Waiting for the phone’s screen",
@@ -34,7 +37,7 @@ const SCREEN_STATUS = {
 };
 
 /** The phone's live picture. In the owner's hands it takes taps, swipes, the wheel and the keyboard. */
-export function LiveScreen({ name, video, act, canUsePhone }: ILiveScreenProps): ReactElement {
+export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreenProps): ReactElement {
   const { show, restart, subscribe, getSnapshot } = video;
   const { state, message } = useSyncExternalStore(subscribe, getSnapshot);
   const wakeHint = act
@@ -42,6 +45,7 @@ export function LiveScreen({ name, video, act, canUsePhone }: ILiveScreenProps):
     : canUsePhone
       ? "Select Use this phone to wake it remotely."
       : "Wake the phone in person to see its screen.";
+  const { width, height } = shape ?? USUAL_SHAPE;
   const fingers = useRef<number[]>([]);
   const wheel = useRef(0);
 
@@ -98,10 +102,12 @@ export function LiveScreen({ name, video, act, canUsePhone }: ILiveScreenProps):
   };
 
   return (
-    <div className="relative size-full overflow-hidden bg-muted" data-testid="LiveScreen">
+    <div className="relative size-full overflow-hidden bg-muted @xl:static @xl:w-auto" data-testid="LiveScreen">
       <canvas
         ref={show}
-        className={`size-full object-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${act ? "cursor-pointer touch-none select-none" : ""}`}
+        width={width}
+        height={height}
+        className={`block size-full object-contain outline-none @xl:h-[100cqh] @xl:w-auto @xl:max-w-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${act ? "cursor-pointer touch-none select-none" : ""}`}
         role={act ? "application" : "img"}
         aria-label={act ? `Screen of ${name}. Click it to use the phone.` : `Live screen of ${name}`}
         tabIndex={act ? 0 : undefined}
@@ -133,7 +139,7 @@ export function LiveScreen({ name, video, act, canUsePhone }: ILiveScreenProps):
               </Text>
             )}
             {state !== "connecting" && (
-              <Button variant="outline" onClick={restart}>
+              <Button variant="outline" size="sm" onClick={restart}>
                 <RotateCcwIcon aria-hidden="true" data-icon="inline-start" />
                 Try again
               </Button>
