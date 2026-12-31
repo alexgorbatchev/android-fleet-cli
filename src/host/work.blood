@@ -57,7 +57,8 @@ fn prepare_script() -> str {
 /// Stops what the loan left running. A process keeps the environment it started with, so the mark
 /// also finds children that outlived their shell.
 fn sweep_script(loan: str) -> str {
-    "for p in /proc/[0-9]*; do grep -qs ${mark(loan)} $$p/environ && kill -9 $${p#/proc/}; done; true"
+    // One search over every process: starting a search for each took 13 of the 15 seconds on a Pixel 7a.
+    "for f in $$(grep -ls ${mark(loan)} /proc/[0-9]*/environ); do f=$${f%/environ}; kill -9 $${f#/proc/}; done; true"
 }
 
 /// What tests commonly change, back to how Android ships it, so every borrower starts the same.
