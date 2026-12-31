@@ -53,7 +53,6 @@ shell)
     shift
     [ "$1" = -n ] && shift
     case $1 in
-    getprop*) cat "$phone/facts"; exit ;;
     "dumpsys battery") cat "$phone/battery"; exit ;;
     "screencap -p") cat "$phone/screen.png"; exit ;;
     esac
@@ -61,6 +60,9 @@ shell)
     printf '%s\n' "$1" | sed "s#$phone_dir#$phone/tmp#g" >"$phone/script.$$"
     cat - "$phone/script.$$" >"$phone/run.$$" <<'E'
 ping() { [ ! -e "$phone/offline" ] && { [ "$3" = 1.1.1.1 ] || [ -e "$phone/on_home_network" ]; }; }
+getprop() { cat "$phone/facts"; }
+head() { [ "$2" = /proc/meminfo ] || command head "$@"; }
+dumpsys() { :; }
 settings() { :; }
 cmd() { :; }
 nc() { return 1; }

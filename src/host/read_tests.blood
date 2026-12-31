@@ -40,6 +40,12 @@ test "phone facts" {
         features: ["android.hardware.nfc", "android.hardware.vulkan.version"], width: 1080, height: 2400,
         ram_mb: 7474, build: "BP4A.260505.001", patch: "2026-05-05",
     })
+    let vulkan = parse_facts(text.replace("GLES: ARM, Mali-G710, OpenGL ES 3.2 v1.r44p1", "\"deviceName\" : \"Mali-G711\","))
+    assert vulkan is .Some(f) && f.gpu == "Mali-G711"
+    let both = parse_facts("$text\n\t\"deviceName\" : \"other\",\n")
+    assert both is .Some(f) && f.gpu == "Mali-G710"
+    let neither = parse_facts(text.replace("GLES:", "Other:"))
+    assert neither is .Some(f) && f.gpu == ""
     // A phone still booting answers getprop before the package service is up.
     assert parse_facts("[ro.build.version.sdk]: [36]\ncmd: Can't find service: package") is .None
     assert parse_facts("") is .None

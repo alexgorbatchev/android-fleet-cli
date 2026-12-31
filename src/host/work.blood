@@ -16,6 +16,8 @@ pub struct Bench {
     pub stop: Vec<JobRef> = []
     /// One of the phones here is on loan.
     pub busy: bool = false
+    /// Phones whose facts could not be read, so that each is mentioned once.
+    pub unread: Vec<str> = []
 }
 
 /// Everything a worker needs. It borrows the lock, so threads can share it.
@@ -216,11 +218,11 @@ fn added_apps(listing: str, kept: Vec<str>) -> Vec<str> {
 }
 
 /// Does one errand and reports what it learned. The server asks again if nothing arrives.
-fn Host.do_errand(h: Host, e: Errand) needs { std.sys.Process, std.sys.Clock, http.Call } {
+fn Host.do_errand(h: Host, e: Errand) needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, http.Call } {
     let found = Found {}
     let nothing = found.clone()
     match e.chore {
-        .Facts => found.facts = parse_facts(h.ask_phone(e.serial, FACTS_SCRIPT) catch { _ => "" }),
+        .Facts => found.facts = h.read_facts(e.serial),
         .Health => {
             found.battery = parse_battery(h.ask_phone(e.serial, "dumpsys battery") catch { _ => "" })
             // Without a home address to try, nothing shows that a phone is kept apart.
@@ -232,6 +234,24 @@ fn Host.do_errand(h: Host, e: Errand) needs { std.sys.Process, std.sys.Clock, ht
     if found != nothing {
         let _: Option<Done> = try h.server.post<Done, Found>("/api/cli/host/phones/${e.serial}", found)
     }
+}
+
+/// The facts of a phone. A phone that cannot be read is never lent, so the reason is printed.
+fn Host.read_facts(h: Host, serial: str) -> Option<Facts> needs { std.sys.Process, std.sys.Stdio } {
+    let why: str = "It has not finished starting."
+    let facts = parse_facts(h.ask_phone(serial, FACTS_SCRIPT) catch {
+        Failed { message } => {
+            why = message
+            ""
+        },
+    })
+    let news = h.bench.with({ mut b =>
+        let known = b.unread.contains(serial)
+        if facts is .Some(_) { b.unread.retain({ s => s != serial }) } else if !known { b.unread.push(serial.clone()) }
+        facts is .None && !known
+    })
+    if news { std.sys.Stdio.eprintln("$serial could not be read, and is tried again until it can: $why") }
+    facts
 }
 
 fn Host.take_shot(h: Host, serial: str) needs { std.sys.Process, std.sys.Clock, http.Call } {

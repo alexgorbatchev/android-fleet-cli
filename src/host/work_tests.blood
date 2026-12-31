@@ -91,6 +91,33 @@ fn put_file(me: Server, id: str, name: str, text: str, home: str) needs { std.sy
     let _ = me.upload("$home/$name", "/api/cli/loans/$id/files/$name", 0)?
 }
 
+test "a phone that cannot be read yet is noted until it can" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        let me = as_user("laptop")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            write("$home/S7/facts", "cmd: Can't find service: package\n")
+            h.settle()
+            let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
+            h.settle()
+            assert bench.with({ mut b => b.unread.clone() }) == ["S7"]
+            assert me.get<FleetView>("/api/cli/fleet")?.phones[0].status == "Being read"
+            write("$home/S7/facts", FAKE_FACTS)
+            h.settle()
+            assert bench.with({ mut b => b.unread.is_empty() })
+            assert me.get<FleetView>("/api/cli/fleet")?.phones[0].status == "Ready"
+        }
+    }
+}
+
 test "a loan on a pretend phone, from facts to cleanup" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.new()?

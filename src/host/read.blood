@@ -50,8 +50,10 @@ pub fn parse_devices(text: str) -> Vec<Attached> {
 
 fn prop(props: Map<str, str>, key: str) -> str { props.lookup(key) ?? "" }
 
-/// Prints everything `parse_facts` needs in one round trip.
-pub const FACTS_SCRIPT: str = "getprop; pm list features; wm size; head -1 /proc/meminfo; dumpsys SurfaceFlinger | grep -m1 '^GLES:'"
+/// Prints everything `parse_facts` needs in one round trip. The graphics chip has two sources, because
+/// a phone that draws its screen with Vulkan, as Android 17 does, has no `GLES:` line. It ends with
+/// `true` because a phone that names no chip is still usable.
+pub const FACTS_SCRIPT: str = "getprop; pm list features; wm size; head -1 /proc/meminfo; dumpsys SurfaceFlinger | grep -m1 '^GLES:'; cmd gpu vkjson 2>/dev/null | grep -m1 '\"deviceName\"'; true"
 
 /// The output of `FACTS_SCRIPT`, or `None` when the phone is not booted far enough to answer.
 pub fn parse_facts(text: str) -> Option<Facts> {
@@ -85,6 +87,8 @@ pub fn parse_facts(text: str) -> Option<Facts> {
             // `GLES: <vendor>, <renderer>, <version>`
             let parts = gl.split(", ")
             gpu = if parts.len() > 1 { parts[1].clone() } else { gl }
+        } else if after(line, "\"deviceName\" : \"") is .Some(name) {
+            if gpu.is_empty() { gpu = name.split("\"")[0].clone() }
         }
     }
     let sdk = number(prop(props, "ro.build.version.sdk"))
