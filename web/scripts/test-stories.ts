@@ -28,6 +28,7 @@ try {
     url,
     workers: 6,
     timeout: 15_000,
+    preVisit: (page) => page.emulateMedia({ reducedMotion: "reduce" }),
     coverageDirectory: "coverage/stories",
     coverageFilter: "**/src/components/*.tsx",
     onStoryResult: ({ story, error }) => {
