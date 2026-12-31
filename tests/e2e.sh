@@ -19,6 +19,8 @@ cleanup() {
 trap cleanup EXIT
 
 fail() { echo "FAILED: $1" >&2; exit 1; }
+# Read through EOF so a match does not break the command producing the output.
+matches() { grep "$1" >/dev/null; }
 # Tries a command for up to ten seconds.
 until_ok() { for _ in $(seq 100); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; fail "$*"; }
 owner() { curl -fsS -H 'x-forwarded-user: owner' -H 'x-android-fleet: 1' "$@"; }
@@ -77,7 +79,7 @@ wait $login 2>/dev/null || true
 approve
 "$program" login "http://127.0.0.1:$api" --name laptop --no-browser >"$work/login.log" 2>&1 || fail "login"
 [ ! -e "$work/config/waiting-login.json" ] || fail "an answered sign-in was kept"
-AGENT=0 "$program" whoami | grep -q '^laptop on' || fail "whoami"
+AGENT=0 "$program" whoami | matches '^laptop on' || fail "whoami"
 [ "$(stat -c %a "$work/config" 2>/dev/null || stat -f %Lp "$work/config")" = 700 ] || fail "the sign-in is readable by others"
 
 # The host's own sign-in, made the way `host setup` makes it but without touching this computer.
@@ -105,7 +107,7 @@ touch "$state.ini" "$state.avd/saved"
 PATH=$work/bin:$PATH "$program" host run >"$work/host.log" 2>&1 &
 pids+=($!)
 
-listed() { "$program" phone list | grep -q "$1"; }
+listed() { "$program" phone list | matches "$1"; }
 until_ok listed 'Not in the fleet: S8'
 "$program" phone add S7 seven >/dev/null
 "$program" phone add S8 eight >/dev/null
@@ -139,7 +141,7 @@ code=0; "$program" run "$work/app.apk" --emulator 9 >"$work/run6.log" 2>&1 || co
 [ $code = 3 ] && grep -q 'only 17' "$work/run6.log" || fail "an unknown emulator: $code $(cat "$work/run6.log")"
 
 loan=$("$program" loan create --phone seven 2>/dev/null | cut -f1)
-"$program" loan install "$loan" "$work/app.apk" | grep -q 'OK: Installed com.app' || fail "loan install"
+"$program" loan install "$loan" "$work/app.apk" | matches 'OK: Installed com.app' || fail "loan install"
 code=0; said=$("$program" loan shell "$loan" -- 'echo hi; exit 5') || code=$?
 [ $code = 5 ] && [ "$said" = hi ] || fail "loan shell: $code $said"
 echo data >"$work/data"
@@ -147,7 +149,7 @@ echo data >"$work/data"
 "$program" loan pull "$loan" /data/local/tmp/android-fleet/data "$work/back" >/dev/null
 cmp "$work/data" "$work/back" || fail "push and pull"
 "$program" loan screenshot "$loan" "$work/shot.png" >/dev/null
-"$program" loan inspect "$loan" | grep -q 'time left: ' || fail "loan inspect"
+"$program" loan inspect "$loan" | matches 'time left: ' || fail "loan inspect"
 "$program" loan rm "$loan" >/dev/null
 until_ok listed 'seven.Ready'
 [ "$(cat "$work/S7/packages")" = com.kept ] || fail "the phone was not cleaned"
@@ -174,18 +176,18 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-user: owner' -H 'x
 # The borrower only looks again once its command was stopped, and must still learn who stopped it.
 kill -STOP $held
 owner -o /dev/null -X POST "$phone/take-over"
-stopped() { owner "http://127.0.0.1:$page/api/loans/$loan" | grep -q "It was stopped."; }
+stopped() { owner "http://127.0.0.1:$page/api/loans/$loan" | matches "It was stopped."; }
 until_ok stopped
 kill -CONT $held
 wait $held && fail "the borrower's work should have been stopped"
 grep -q 'the owner took over the phone' "$work/taken.log" || fail "the borrower was not told why: $(cat "$work/taken.log")"
 owner -o /dev/null -d "$key" "$phone/gestures"
-pressed() { od -An -tx1 -v "$work/S7/control" | tr -d ' \n' | grep -q 0001000000040000000000000000; }
+pressed() { od -An -tx1 -v "$work/S7/control" | tr -d ' \n' | matches 0001000000040000000000000000; }
 until_ok pressed
 listed 'seven.Used by the owner' || fail "the phone is not shown as the owner's"
 owner -o /dev/null -X DELETE "http://127.0.0.1:$page/api/loans/$loan"
 until_ok listed 'seven.Ready'
-AGENT=1 "$program" whoami | grep -q '^name=laptop$' || fail "whoami for agents"
+AGENT=1 "$program" whoami | matches '^name=laptop$' || fail "whoami for agents"
 cp "$work/config/credentials.json" "$work/shared.json"
 "$program" logout --local >/dev/null
 [ ! -e "$work/config/credentials.json" ] || fail "local logout"
