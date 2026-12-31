@@ -25,5 +25,5 @@ printf 'INSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_CODE: -1\n' >"$phone/ins
 printf PNG >"$phone/screen.png"
 echo "log of $serial" >"$phone/log"
 echo android >"$phone/packages"
-echo "$serial device product:sdk model:sdk transport_id:9" >>"$home/devices"
-while grep -qs "^$serial " "$home/devices"; do sleep 0.1; done
+echo "$serial device product:sdk model:sdk transport_id:9" >"$phone/device"
+while [ -e "$phone/device" ]; do sleep 0.1; done

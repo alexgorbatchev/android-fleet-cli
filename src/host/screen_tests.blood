@@ -52,7 +52,7 @@ test "a phone is shown while somebody looks, does what the owner does, and is le
             h.settle()
             assert !h.show_once()
             // An earlier run was ended before it could tidy up.
-            write("$home/forwards", "S7 tcp:40999 localabstract:scrcpy_$SOCKET\nS7 tcp:1 localabstract:other\n")
+            write("$home/S7/forwards", "S7 tcp:40999 localabstract:scrcpy_$SOCKET\nS7 tcp:1 localabstract:other\n")
             b.feed({ mut s => s.join("S7", 9, now_ms()) })
             h.sync()?
             assert h.bench.with({ mut w => w.busy && w.watched == ["S7"] })
@@ -82,7 +82,7 @@ test "a phone is shown while somebody looks, does what the owner does, and is le
             }
             let control = hex(std.sys.Fs.read("$home/S7/control")?)
             assert control.starts_with("11") && control.ends_with("0001000000040000000000000000")
-            assert read_lossy("$home/forwards") == "S7 tcp:1 localabstract:other\n"
+            assert read_lossy("$home/S7/forwards") == "S7 tcp:1 localabstract:other\n"
             assert h.bench.with({ mut w => w.showing.is_empty() && w.watched.is_empty() })
 
             write("$home/S7/no-encoder", "")

@@ -2,7 +2,8 @@
 # Stands in for `adb` in tests and screenshots, with no phone attached.
 #
 # Its phones live in the directory named by FAKE_ADB_HOME, or beside this script:
-#   devices             what `adb devices -l` prints
+#   devices             what `adb devices -l` prints, without emulators
+#   <serial>/device     the same for one emulator, while it runs
 #   <serial>/facts      what the server's fact-finding script prints
 #   <serial>/battery    what `dumpsys battery` prints
 #   <serial>/packages   one installed package per line
@@ -22,20 +23,20 @@ phone_dir=/data/local/tmp/android-fleet
 if [ "$1" = devices ]; then
     [ -e "$home/broken" ] && { echo "adb: cannot connect to daemon" >&2; exit 1; }
     echo "List of devices attached"
-    cat "$home/devices"
-    exit
+    cat "$home/devices" "$home"/*/device 2>/dev/null
+    exit 0
 fi
 
 if [ "$1" = forward ]; then
-    cat "$home/forwards" 2>/dev/null
-    exit
+    cat "$home"/*/forwards 2>/dev/null
+    exit 0
 fi
 
 [ "$1" = -s ] || { echo "fake adb: expected -s" >&2; exit 2; }
 serial=$2
 shift 2
 phone=$home/$serial
-grep -q "^$serial .*device " "$home/devices" || { echo "adb: device '$serial' not found" >&2; exit 1; }
+cat "$home/devices" "$phone/device" 2>/dev/null | grep -q "^$serial .*device " || { echo "adb: device '$serial' not found" >&2; exit 1; }
 echo "$*" >>"$phone/calls"
 
 case $1 in
@@ -48,19 +49,16 @@ install)
     echo Success
     ;;
 emu)
-    if [ "$2" = kill ]; then
-        grep -v "^$serial " "$home/devices" >"$home/devices.new"
-        mv "$home/devices.new" "$home/devices"
-    fi
+    [ "$2" = kill ] && rm -f "$phone/device"
     echo OK
     ;;
 forward)
     if [ "$2" = --remove ]; then
-        grep -v " $3 " "$home/forwards" >"$home/forwards.new"
-        mv "$home/forwards.new" "$home/forwards"
+        grep -v " $3 " "$phone/forwards" >"$phone/forwards.new"
+        mv "$phone/forwards.new" "$phone/forwards"
     else
-        port=$(awk 'BEGIN { srand(); print 41000 + int(rand() * 20000) }')
-        echo "$serial tcp:$port $3" >>"$home/forwards"
+        port=$((41000 + $(od -An -N2 -tu2 /dev/urandom) % 20000))
+        echo "$serial tcp:$port $3" >>"$phone/forwards"
         echo "$port" | tee "$phone/port"
     fi
     ;;

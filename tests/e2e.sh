@@ -164,6 +164,7 @@ touch "$work/cache/android-fleet/scrcpy/scrcpy-server-v5.2"
 loan=$("$program" loan create --phone seven --task 'Hold it' 2>/dev/null | cut -f1)
 "$program" loan shell "$loan" -- 'sleep 60' >"$work/taken.log" 2>&1 &
 held=$!
+pids+=("$held")
 owner -N -o "$work/seen" "$phone/video" 2>/dev/null &
 pids+=($!)
 until_ok grep -aq 'settings.*whole picture' "$work/seen"

@@ -241,7 +241,7 @@ test "an emulator is made for its loan and deleted with it" {
             let over = me.get<LoanView>("/api/cli/loans/${loan.id}")?
             assert over.state is .Ended && over.phone == "emulator-17"
             assert me.get<FleetView>("/api/cli/fleet")?.phones.is_empty()
-            assert !read_lossy("$home/devices").contains("emulator-") && !is_file("$home/emulators/run/5640/pid")
+            assert !is_file("$home/emulator-5640/device") && !is_file("$home/emulators/run/5640/pid")
 
             let next = h.borrow(me, Want { emulator: "17" })?
             assert next.state is .Active && read_lossy("$home/emulator-calls").lines().len() == 3
