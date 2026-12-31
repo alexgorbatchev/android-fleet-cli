@@ -76,16 +76,19 @@
     "src/components/LiveScreen.tsx": "5ee3f3d4cd9c"
   },
   "P12": {
-    "src/components/LiveControls.tsx#if (!loan?.taken)": "3d1534729be5"
+    "src/components/LiveControls.tsx#if (!loan?.taken)": "39a3f819f5d6"
   },
   "P13": {
-    "src/components/LiveControls.tsx#const BUTTONS": "d6c40985f9be"
+    "src/components/LiveControls.tsx#<ButtonGroup": "dcb8075bea92"
   },
   "P14": {
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "P15": {
     "src/components/LiveControls.tsx#<form id={formId}": "c60516536583"
+  },
+  "P16": {
+    "src/components/LiveControls.tsx#open={isFinishing}": "a27a3790b85a"
   },
   "R01": {
     "src/components/SignInRequest.tsx": "4a98bb964c8b"

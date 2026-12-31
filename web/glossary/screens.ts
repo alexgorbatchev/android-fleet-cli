@@ -120,7 +120,7 @@ export const screens: readonly IScreenRecord[] = [
         "x": 943,
         "y": 59,
         "width": 320,
-        "height": 151
+        "height": 28
       }
     ]
   },

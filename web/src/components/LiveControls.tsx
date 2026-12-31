@@ -1,6 +1,5 @@
 import { useId, useState, type FormEvent, type ReactElement } from "react";
 import {
-  CheckIcon,
   ChevronLeftIcon,
   CircleIcon,
   HandIcon,
@@ -19,6 +18,9 @@ import {
   Spinner,
   Stack,
   Text,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
 import { useFleetActions } from "../hooks/useFleetActions";
@@ -46,6 +48,8 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
   const [text, setText] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
+  const [isFinishing, setIsFinishing] = useState(false);
+  const typeLabel = isTyping ? "Hide typing" : "Type";
 
   const takeOver = async (): Promise<void> => {
     await change((server) => server.takeOver(phone.serial));
@@ -70,13 +74,7 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
 
   if (!loan?.taken) {
     return (
-      <Stack gap="control" align="start" data-testid="LiveControls">
-        {loan?.task && <Text>{loan.task}</Text>}
-        <Text size="sm" tone="muted">
-          {loan
-            ? `${loan.owner} has this phone, and you are only watching. Taking over ends its loan and tells it that you have the phone. You get the phone as it is now.`
-            : "While you use this phone, nobody can borrow it."}
-        </Text>
+      <Stack align="start" data-testid="LiveControls">
         <Button loading={isBusy} onClick={() => (loan ? setIsAsking(true) : void run(takeOver))}>
           <HandIcon aria-hidden="true" data-icon="inline-start" />
           {loan ? "Take over" : "Use this phone"}
@@ -85,7 +83,7 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
           open={isAsking}
           onOpenChange={setIsAsking}
           title={`Take over ${phone.name}?`}
-          description={`Whatever ${loan?.owner ?? "the borrower"} is running stops, and its loan ends.`}
+          description={`This ends ${loan?.owner ?? "the borrower"}’s loan. You get the phone as it is now.`}
           confirmLabel="Take over"
           confirmIcon={<HandIcon aria-hidden="true" data-icon="inline-start" />}
           onConfirm={takeOver}
@@ -103,38 +101,48 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
     );
   }
   return (
-    <Stack gap="panel" data-testid="LiveControls">
-      <ButtonGroup aria-label="Phone buttons" layout="equal">
+    <Stack gap="control" data-testid="LiveControls">
+      <ButtonGroup aria-label="Phone controls">
         {BUTTONS.map(({ label, key, Icon }) => (
-          <Button key={label} variant="outline" onClick={() => act({ kind: "key", key })}>
-            <span className="contents max-[359px]:hidden">
-              <Icon aria-hidden="true" data-icon="inline-start" />
-            </span>
-            {label}
-          </Button>
+          <Tooltip key={label}>
+            <TooltipTrigger
+              render={
+                <Button variant="outline" size="icon" aria-label={label} onClick={() => act({ kind: "key", key })} />
+              }
+            >
+              <Icon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>{label}</TooltipContent>
+          </Tooltip>
         ))}
-      </ButtonGroup>
-      <Stack gap="control" align="start">
-        <Text size="sm" tone="muted">
-          When you finish, the apps and files added since the phone was last free are removed, and it can be borrowed
-          again. That also happens 10 minutes after you close this view.
-        </Text>
-        <Stack direction="horizontal" gap="control" wrap>
-          <Button loading={isBusy} onClick={() => void run(() => change(() => api.endLoan(loan.id)))}>
-            <CheckIcon aria-hidden="true" data-icon="inline-start" />
-            Finish
-          </Button>
-          <Button
-            variant="outline"
-            aria-expanded={isTyping}
-            aria-controls={formId}
-            onClick={() => setIsTyping((previous) => !previous)}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant={isTyping ? "secondary" : "outline"}
+                size="icon"
+                aria-label={typeLabel}
+                aria-expanded={isTyping}
+                aria-controls={formId}
+                onClick={() => setIsTyping((previous) => !previous)}
+              />
+            }
           >
-            <KeyboardIcon aria-hidden="true" data-icon="inline-start" />
-            {isTyping ? "Hide typing" : "Type"}
-          </Button>
-        </Stack>
-      </Stack>
+            <KeyboardIcon aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>{typeLabel}</TooltipContent>
+        </Tooltip>
+        <Button onClick={() => setIsFinishing(true)}>Finish</Button>
+      </ButtonGroup>
+      <ConfirmationDialog
+        open={isFinishing}
+        onOpenChange={setIsFinishing}
+        title={`Finish using ${phone.name}?`}
+        description="The phone will be available to borrow after cleanup removes apps and files added since it was last free. Cleanup also starts 10 minutes after you close the live view."
+        confirmLabel="Finish"
+        onConfirm={() => change(() => api.endLoan(loan.id))}
+        renderError={RequestError.messageOf}
+      />
       <form id={formId} hidden={!isTyping} onSubmit={send}>
         <Field>
           <FieldLabel htmlFor={id}>Type on the phone</FieldLabel>

@@ -18,7 +18,6 @@ type Story = StoryObj<typeof LiveControls>;
 export const Lent: Story = {
   args: { loan: factory_loan() },
   play: async ({ args, canvas, userEvent }) => {
-    await expect(canvas.getByText(/codex has this phone/)).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Take over" }));
     const dialog = within(await screen.findByRole("alertdialog", { name: "Take over pixel-7a?" }));
     await userEvent.click(dialog.getByRole("button", { name: "Take over" }));
@@ -71,7 +70,16 @@ export const InHand: Story = {
     await userEvent.type(field, "{Enter}");
     await expect(args.act).toHaveBeenLastCalledWith({ kind: "text", text: "hello" });
     await expect(field).toHaveValue("");
+    const confirmation = { name: "Finish using pixel-7a?" };
     await userEvent.click(canvas.getByRole("button", { name: "Finish" }));
+    const dialog = within(await screen.findByRole("alertdialog", confirmation));
+    await expect(fixture_api.endLoan).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog", confirmation)).toBeNull());
+    await expect(fixture_api.endLoan).not.toHaveBeenCalled();
+    await userEvent.click(await canvas.findByRole("button", { name: "Finish" }));
+    const reopened = within(await screen.findByRole("alertdialog", confirmation));
+    await userEvent.click(reopened.getByRole("button", { name: "Finish" }));
     await waitFor(() => expect(fixture_api.endLoan).toHaveBeenCalledWith("loan-1"));
   },
 };

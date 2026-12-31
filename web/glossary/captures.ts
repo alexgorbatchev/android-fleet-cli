@@ -68,11 +68,18 @@ async function watch(page: IPlaywrightPage): Promise<void> {
 
 /** The same with a video that stands still, for a picture. */
 async function watchStill(page: IPlaywrightPage): Promise<void> {
-  await watch(page);
-  // The view keeps the last picture while it waits for the next.
+  // Keep the clip's first frame, regardless of when the browser takes its screenshot.
   await wholePage(page).evaluate(() => {
-    CanvasRenderingContext2D.prototype.drawImage = () => undefined;
+    const drawn = new WeakSet<HTMLCanvasElement>();
+    CanvasRenderingContext2D.prototype.drawImage = new Proxy(CanvasRenderingContext2D.prototype.drawImage, {
+      apply(draw, context: CanvasRenderingContext2D, args) {
+        if (drawn.has(context.canvas)) return;
+        drawn.add(context.canvas);
+        Reflect.apply(draw, context, args);
+      },
+    });
   });
+  await watch(page);
 }
 
 async function useIt(page: IPlaywrightPage): Promise<void> {
@@ -81,7 +88,7 @@ async function useIt(page: IPlaywrightPage): Promise<void> {
   const text = await response.text();
   const body = text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner");
   await wholePage(page).route("**/api/fleet", (route) => route.fulfill({ contentType: "application/json", body }));
-  await watch(page);
+  await watchStill(page);
   await wholePage(page).getByRole("button", { name: "Finish" }).waitFor();
 }
 
@@ -212,9 +219,10 @@ const config: IGlossaryConfig = {
       prepare: watch,
     },
     P13: {
-      source: "src/components/LiveControls.tsx#const BUTTONS",
-      target: "data-testid=LiveControls",
+      source: "src/components/LiveControls.tsx#<ButtonGroup",
+      target: 'role=group[name="Phone controls"]',
       spotlight: true,
+      viewport: { width: 390, height: 650 },
       prepare: useIt,
     },
 
@@ -236,6 +244,15 @@ const config: IGlossaryConfig = {
       prepare: async (page) => {
         await useIt(page);
         await click("button", "Type")(page);
+        await wholePage(page).mouse.move(0, 0);
+      },
+    },
+    P16: {
+      source: "src/components/LiveControls.tsx#open={isFinishing}",
+      target: 'role=alertdialog[name="Finish using pixel-7a?"]',
+      prepare: async (page) => {
+        await useIt(page);
+        await click("button", "Finish")(page);
       },
     },
 

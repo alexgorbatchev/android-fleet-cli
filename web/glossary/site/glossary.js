@@ -159,17 +159,17 @@ var entries = [
   {
     code: "P12",
     name: "Take over",
-    description: "Says who has the phone and what for, and hands it to you as it is. The agent's loan ends and it is told why. A free phone offers Use this phone instead.",
+    description: "Hands you the phone as it is. The confirmation names the borrower whose loan will end. A free phone offers Use this phone instead.",
     adjustments: [["Question", "Asks once more before it ends an agent's loan; it could act at once."]],
     keywords: "use phone control end loan hand"
   },
   {
     code: "P13",
     name: "Phone controls",
-    description: "Back, Home, Recent and Power. Type opens the field for sending text. Finish has the phone cleaned for the next borrower.",
+    description: "Back, Home, Recent, Power, Type and Finish share one row. Type opens the field for sending text. Finish opens the return confirmation.",
     adjustments: [
-      ["Labels", "The buttons show names and icons when there is room. Narrow screens show the names."],
-      ["More buttons", "Four now; volume or a screenshot could join them."]
+      ["Labels", "Navigation and typing use icons, and Finish has a text label."],
+      ["Placement", "Below the screen on phones and beside it on wide displays."]
     ],
     keywords: "navigation back home recent power type keyboard finish give back"
   },
@@ -186,6 +186,13 @@ var entries = [
     description: "Choose Type to show the text field. Send enters the text on the phone. Collapse the field with Hide typing.",
     adjustments: [["Visibility", "Hidden until you choose Type."]],
     keywords: "type text send keyboard"
+  },
+  {
+    code: "P16",
+    name: "Finish using the phone",
+    description: "Opens from Finish. The confirmation explains cleanup and the automatic return after closing the live view.",
+    adjustments: [["Timing", "Cleanup starts when you confirm or 10 minutes after you close the live view."]],
+    keywords: "return cleanup release cancel confirmation"
   },
   {
     code: "L01",
@@ -378,7 +385,7 @@ var screens = [
         "x": 943,
         "y": 59,
         "width": 320,
-        "height": 151
+        "height": 28
       }
     ]
   },
