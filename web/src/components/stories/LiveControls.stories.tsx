@@ -55,8 +55,20 @@ export const InHand: Story = {
   play: async ({ args, canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Home" }));
     await expect(args.act).toHaveBeenLastCalledWith({ kind: "key", key: 3 });
-    const field = canvas.getByRole("textbox", { name: "Type on the phone" });
-    await userEvent.type(field, "hello{Enter}");
+    const type = canvas.getByRole("button", { name: /^Type$/ });
+    const typingField = { name: "Type on the phone" };
+    await expect(type).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("textbox", typingField)).toBeNull();
+    await userEvent.click(type);
+    const hide = canvas.getByRole("button", { name: "Hide typing" });
+    const field = canvas.getByRole("textbox", typingField);
+    await expect(hide).toHaveAttribute("aria-expanded", "true");
+    await userEvent.type(field, "hello");
+    await userEvent.click(hide);
+    await expect(canvas.queryByRole("textbox", typingField)).toBeNull();
+    await userEvent.click(type);
+    await expect(field).toHaveValue("hello");
+    await userEvent.type(field, "{Enter}");
     await expect(args.act).toHaveBeenLastCalledWith({ kind: "text", text: "hello" });
     await expect(field).toHaveValue("");
     await userEvent.click(canvas.getByRole("button", { name: "Finish" }));

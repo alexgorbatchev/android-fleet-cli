@@ -77,12 +77,10 @@ async function watchStill(page: IPlaywrightPage): Promise<void> {
 
 async function useIt(page: IPlaywrightPage): Promise<void> {
   // Only this page believes that the owner has the phone.
-  await wholePage(page).route("**/api/fleet", async (route) => {
-    const response = await route.fetch();
-    const text = await response.text();
-    const body = text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner");
-    await route.fulfill({ response, body });
-  });
+  const response = await fetch(`${url}/api/fleet`, { headers: { "x-android-fleet": "1" } });
+  const text = await response.text();
+  const body = text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner");
+  await wholePage(page).route("**/api/fleet", (route) => route.fulfill({ contentType: "application/json", body }));
   await watch(page);
   await wholePage(page).getByRole("button", { name: "Finish" }).waitFor();
 }
@@ -228,6 +226,16 @@ const config: IGlossaryConfig = {
         await whole.route("**/api/phones/*/video", async () => undefined);
         await click("button", "Watch pixel-7a live")(page);
         await whole.getByText("Waiting for the phone’s screen").waitFor();
+      },
+    },
+
+    P15: {
+      source: "src/components/LiveControls.tsx#<form id={formId}",
+      target: "data-testid=LiveControls >> form",
+      spotlight: true,
+      prepare: async (page) => {
+        await useIt(page);
+        await click("button", "Type")(page);
       },
     },
 

@@ -29,10 +29,12 @@ export function LivePhone({ phone, loan, isOpen, onOpenChange }: ILivePhoneProps
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent size="fullscreen">
         <DialogHeader>
-          <DialogTitle>{phone.name}</DialogTitle>
-          <DialogDescription render={<div />}>
-            <ToneLabel tone={phone.tone}>{phone.status}</ToneLabel>
-          </DialogDescription>
+          <Stack direction="horizontal" gap="control" align="center" wrap>
+            <DialogTitle render={<h2 className="wrap-anywhere" />}>{phone.name}</DialogTitle>
+            <DialogDescription render={<div />}>
+              <ToneLabel tone={phone.tone}>{phone.status}</ToneLabel>
+            </DialogDescription>
+          </Stack>
         </DialogHeader>
         <LiveView phone={phone} loan={loan} />
       </DialogContent>

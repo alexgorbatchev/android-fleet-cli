@@ -18,7 +18,9 @@ type Story = StoryObj<typeof LivePhone>;
 export const Watching: Story = {
   args: { phone: factory_phone({ status: "On loan", tone: "busy" }), loan: factory_loan() },
   play: async ({ args, userEvent }) => {
-    const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
+    const popup = await screen.findByRole("dialog", { name: "pixel-7a" });
+    await expect(popup).toHaveAccessibleDescription("On loan");
+    const dialog = within(popup);
     await waitFor(() => expect(dialog.getByRole("img", { name: "Live screen of pixel-7a" })).toBeVisible());
     await waitFor(() => expect(dialog.queryByText("Connecting…")).toBeNull());
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));

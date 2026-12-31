@@ -149,7 +149,7 @@ var entries = [
   {
     code: "P11",
     name: "Live view",
-    description: "The phone's screen as it is now, over the whole window. Watching changes nothing on the phone. Once you use it, your mouse, fingers and keyboard work on the picture.",
+    description: "The phone's screen as it is now, over the whole window. Its name and status share a line when there is room. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
     adjustments: [
       ["Size", "Fills the window now; it could be a panel beside the phone cards."],
       ["Surroundings", "Plain bars beside the picture now; it could have the outline of a phone."]
@@ -166,9 +166,9 @@ var entries = [
   {
     code: "P13",
     name: "Phone controls",
-    description: "Back, Home, Recent and Power, a field for longer text, and Finish, which has the phone cleaned for the next borrower.",
+    description: "Back, Home, Recent and Power. Type opens the field for sending text. Finish has the phone cleaned for the next borrower.",
     adjustments: [
-      ["Labels", "Android's own signs with their names now; the signs alone would be narrower."],
+      ["Labels", "The buttons show names and icons when there is room. Narrow screens show the names."],
       ["More buttons", "Four now; volume or a screenshot could join them."]
     ],
     keywords: "navigation back home recent power type keyboard finish give back"
@@ -179,6 +179,13 @@ var entries = [
     description: "Appears if the first picture takes a few seconds. It shows how to wake the screen and offers another connection attempt. The picture appears when the phone sends it.",
     adjustments: [["Timing", "Shows after five seconds without a picture."]],
     keywords: "asleep wake power video retry"
+  },
+  {
+    code: "P15",
+    name: "Typing on the phone",
+    description: "Choose Type to show the text field. Send enters the text on the phone. Collapse the field with Hide typing.",
+    adjustments: [["Visibility", "Hidden until you choose Type."]],
+    keywords: "type text send keyboard"
   },
   {
     code: "L01",
@@ -369,7 +376,7 @@ var screens = [
       {
         "code": "P12",
         "x": 943,
-        "y": 77,
+        "y": 59,
         "width": 320,
         "height": 151
       }

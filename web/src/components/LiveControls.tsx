@@ -4,6 +4,7 @@ import {
   ChevronLeftIcon,
   CircleIcon,
   HandIcon,
+  KeyboardIcon,
   PowerIcon,
   SendHorizontalIcon,
   SquareIcon,
@@ -40,6 +41,8 @@ const BUTTONS = [
 export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps): ReactElement {
   const { api, change } = useFleetActions();
   const id = useId();
+  const formId = `${id}-typing`;
+  const [isTyping, setIsTyping] = useState(false);
   const [text, setText] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [isAsking, setIsAsking] = useState(false);
@@ -104,12 +107,35 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
       <ButtonGroup aria-label="Phone buttons" layout="equal">
         {BUTTONS.map(({ label, key, Icon }) => (
           <Button key={label} variant="outline" onClick={() => act({ kind: "key", key })}>
-            <Icon aria-hidden="true" data-icon="inline-start" />
+            <span className="contents max-[359px]:hidden">
+              <Icon aria-hidden="true" data-icon="inline-start" />
+            </span>
             {label}
           </Button>
         ))}
       </ButtonGroup>
-      <form onSubmit={send}>
+      <Stack gap="control" align="start">
+        <Text size="sm" tone="muted">
+          When you finish, the apps and files added since the phone was last free are removed, and it can be borrowed
+          again. That also happens 10 minutes after you close this view.
+        </Text>
+        <Stack direction="horizontal" gap="control" wrap>
+          <Button loading={isBusy} onClick={() => void run(() => change(() => api.endLoan(loan.id)))}>
+            <CheckIcon aria-hidden="true" data-icon="inline-start" />
+            Finish
+          </Button>
+          <Button
+            variant="outline"
+            aria-expanded={isTyping}
+            aria-controls={formId}
+            onClick={() => setIsTyping((previous) => !previous)}
+          >
+            <KeyboardIcon aria-hidden="true" data-icon="inline-start" />
+            {isTyping ? "Hide typing" : "Type"}
+          </Button>
+        </Stack>
+      </Stack>
+      <form id={formId} hidden={!isTyping} onSubmit={send}>
         <Field>
           <FieldLabel htmlFor={id}>Type on the phone</FieldLabel>
           <Stack direction="horizontal" gap="control">
@@ -121,16 +147,6 @@ export function LiveControls({ phone, loan, act, onFailure }: ILiveControlsProps
           </Stack>
         </Field>
       </form>
-      <Stack gap="control" align="start">
-        <Text size="sm" tone="muted">
-          When you finish, the apps and files added since the phone was last free are removed, and it can be borrowed
-          again. That also happens 10 minutes after you close this view.
-        </Text>
-        <Button loading={isBusy} onClick={() => void run(() => change(() => api.endLoan(loan.id)))}>
-          <CheckIcon aria-hidden="true" data-icon="inline-start" />
-          Finish
-        </Button>
-      </Stack>
     </Stack>
   );
 }
