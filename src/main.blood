@@ -17,7 +17,7 @@ pub fn main() -> u8
                     let command = cli.Command.decode<Command>(matches, cli.ROOT_CMD)?
                     // The owner chooses the server, so one at home or without a certificate is fine.
                     let config = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
-                    return provide { std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(config) } { say.act(command) }
+                    return provide { std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited, http.ClientFetch(config) } { say.act(command) }
                 } catch {
                     usage => cli_command_kit.usage_response(app, usage, mode, help),
                 }

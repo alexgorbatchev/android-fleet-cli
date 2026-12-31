@@ -33,7 +33,7 @@ fn Broker.wait_for(b: Broker, conn: u64) -> str needs { std.sys.Clock } {
 }
 
 test "a phone is shown while somebody looks, does what the owner does, and is left as it was" {
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited, http.ClientFetch(http.ClientFetchConfig.default()) } {
         let tmp = std.r#test.TempDir.new()?
         defer tmp.close_quiet()
         let home = tmp.path()

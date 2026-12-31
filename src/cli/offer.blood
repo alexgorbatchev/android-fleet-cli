@@ -162,7 +162,7 @@ fn Host.serve(h: Host, say: Say, stop: std.sync.Atomic<bool>)
         let screens = fork {
             // Video needs a connection that stays open: opening one for each picture would take longer than showing it.
             let config = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
-            provide { http.Client.Reactor(config) } { h.screens(SCREENS, stop) }
+            provide { tls.Unaudited, http.Client.Reactor(config) } { h.screens(SCREENS, stop) }
         }
         provide { http.Call.FromClient } { h.keep_in_touch(say, stop) }
         crew.join_ok()
