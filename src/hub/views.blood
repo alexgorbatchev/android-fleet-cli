@@ -31,6 +31,8 @@ pub struct PhoneView {
     pub loan: str = ""
     pub shot_at: u64
     pub seen_at: u64
+    /// It is an emulator with this Android version; empty for a real phone.
+    pub emulator: str = ""
 }
 
 @derive(Eq, Show, std.Json)
@@ -96,6 +98,8 @@ pub struct MachineView {
     pub version: str
     pub seen_at: u64
     pub error: str
+    /// The emulators it can run, in words; empty when it runs none.
+    pub emulators: str = ""
 }
 
 @derive(Eq, Show, std.Json)
@@ -145,8 +149,8 @@ pub fn Fleet.phone_view(f: Fleet, p: Phone) -> PhoneView {
     let held = f.holder(p.serial)
     let (status, tone): (str, Tone) = match held {
         .Some(i) => match f.loans[i].state {
-            .Preparing => ("Getting ready", .Busy),
-            .Cleaning => if p.link is .Online { ("Being cleaned", .Busy) } else { ("Needs cleaning when it returns", .Warn) },
+            .Preparing => (if p.emulator.len() > 0 { "Starting" } else { "Getting ready" }, .Busy),
+            .Cleaning => if p.emulator.len() > 0 { ("Being deleted", .Busy) } else if p.link is .Online { ("Being cleaned", .Busy) } else { ("Needs cleaning when it returns", .Warn) },
             _ => ("On loan", .Busy),
         },
         .None => match p.unready() {
@@ -158,7 +162,7 @@ pub fn Fleet.phone_view(f: Fleet, p: Phone) -> PhoneView {
         serial: p.serial.clone(), name: p.name.clone(), machine: p.machine.clone(), status, tone,
         trouble: advice(p), paused: p.paused, isolated: p.isolated, facts: p.facts.clone(), battery: p.battery,
         loan: match held { .Some(i) => f.loans[i].id.clone(), .None => "" },
-        shot_at: p.shot_at, seen_at: p.seen_at,
+        shot_at: p.shot_at, seen_at: p.seen_at, emulator: p.emulator.clone(),
     }
 }
 
@@ -179,6 +183,7 @@ fn capital(text: str) -> str {
 
 /// A request in words, such as `arm64-v8a, nfc`.
 pub fn Want.words(w: Want) -> str {
+    if w.emulator.len() > 0 { return "an emulator with Android ${w.emulator}" }
     let parts: Vec<str> = []
     if w.phone.len() > 0 { parts.push(w.phone.clone()) }
     if w.model.len() > 0 { parts.push(w.model.clone()) }
@@ -190,20 +195,26 @@ pub fn Want.words(w: Want) -> str {
     if parts.is_empty() { "any phone" } else { std.text.join(parts, ", ") }
 }
 
+/// What a machine offers, such as `up to 2 at once, Android 17, 16`.
+pub fn Offer.words(o: Offer) -> str {
+    if o.slots == 0 || o.versions.is_empty() { "" } else { "up to ${o.slots} at once, Android ${std.text.join(o.versions, ", ")}" }
+}
+
 pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
     let place: u64 = if l.state is .Waiting {
         f.loans.count({ other => other.state is .Waiting && other.created_at < l.created_at }) + 1
     } else { 0 }
+    let emulated = l.want.emulator.len() > 0
     let (status, tone): (str, Tone) = match l.state {
-        .Waiting => ("Waiting for a phone", .Off),
-        .Preparing => ("Getting the phone ready", .Busy),
-        .Active => ("Using the phone", .Busy),
-        .Cleaning => ("Cleaning the phone", .Busy),
+        .Waiting => (if emulated { "Waiting for an emulator" } else { "Waiting for a phone" }, .Off),
+        .Preparing => (if emulated { "Starting the emulator" } else { "Getting the phone ready" }, .Busy),
+        .Active => (if emulated { "Using the emulator" } else { "Using the phone" }, .Busy),
+        .Cleaning => (if emulated { "Deleting the emulator" } else { "Cleaning the phone" }, .Busy),
         .Ended => (capital(l.reason), if l.reason == RETURNED { .Good } else { .Warn }),
     }
     LoanView {
         id: l.id.clone(), owner: l.owner.clone(), task: l.task.clone(), status, tone, state: l.state,
-        phone: match f.phone_at(l.phone) { .Some(i) => f.phones[i].name.clone(), .None => l.phone.clone() },
+        phone: if emulated { l.emulator_name.clone() } else { match f.phone_at(l.phone) { .Some(i) => f.phones[i].name.clone(), .None => l.phone.clone() } },
         wants: l.want.words(), reason: l.reason.clone(), ask: l.ask.clone(), created_at: l.created_at, granted_at: l.granted_at,
         ended_at: l.ended_at, due_at: if l.granted_at > 0 { l.granted_at + l.limit_ms } else { 0 }, place,
         doing: match l.jobs.find_index({ j => j.state is .Running }) { .Some(i) => l.jobs[i].title.clone(), .None => "" },
@@ -277,7 +288,7 @@ pub fn Hub.fleet_view(h: Hub, viewer: Option<Access>, now: u64) -> FleetView {
             }
         }
         for m in f.machines {
-            machines.push(MachineView { name: m.name.clone(), online: now <= m.seen_at + MACHINE_SILENT_MS, version: m.version.clone(), seen_at: m.seen_at, error: m.error.clone() })
+            machines.push(MachineView { name: m.name.clone(), online: now <= m.seen_at + MACHINE_SILENT_MS, version: m.version.clone(), seen_at: m.seen_at, error: m.error.clone(), emulators: m.emulators.words() })
         }
     }
     FleetView { now, phones, machines, new_phones, loans }

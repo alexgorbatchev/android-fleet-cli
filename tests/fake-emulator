@@ -1,0 +1,29 @@
+#!/bin/sh
+# Stands in for the Android emulator in tests, next to `fake-adb`. Tests link it into a pretend SDK,
+# and it keeps its phone in the directory above that SDK:
+#   emulator-calls   written here: the arguments of every start
+#   no-room          when present, starting fails
+#
+# Like the real one it runs until `adb emu kill`, and each start begins with a clean phone.
+home=$(dirname "$ANDROID_SDK_ROOT")
+echo "$*" >>"$home/emulator-calls"
+while [ $# -gt 0 ]; do
+    case $1 in
+    -avd) avd=$2 ;;
+    -port) serial=emulator-$2 ;;
+    esac
+    shift
+done
+[ -e "$home/no-room" ] && { echo "FATAL        | Not enough space to create userdata partition."; exit 1; }
+[ -f "$ANDROID_AVD_HOME/$avd.ini" ] || { echo "FATAL        | Unknown AVD name [$avd]"; exit 1; }
+
+phone=$home/$serial
+mkdir -p "$phone"
+printf '[ro.product.model]: [sdk_gphone64]\n[ro.build.version.release]: [17]\n[ro.build.version.sdk]: [37]\n[ro.product.cpu.abilist]: [x86_64,arm64-v8a]\nfeature:android.hardware.wifi\n' >"$phone/facts"
+printf '  level: 100\n  temperature: 250\n' >"$phone/battery"
+printf 'INSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_CODE: -1\n' >"$phone/instrument"
+printf PNG >"$phone/screen.png"
+echo "log of $serial" >"$phone/log"
+echo android >"$phone/packages"
+echo "$serial device product:sdk model:sdk transport_id:9" >>"$home/devices"
+while grep -qs "^$serial " "$home/devices"; do sleep 0.1; done

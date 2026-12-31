@@ -30,6 +30,9 @@ pub struct Host {
     pub dir: str
     /// Addresses on the home network. A phone that can reach none of them is kept apart from it.
     pub home: Vec<str>
+    pub emulators: Emulators = Emulators {}
+    /// How long a newly booted emulator is left alone before its state is saved.
+    pub settle_ms: u64 = SETTLE_MS
 }
 
 /// `text` as one word of a shell command.
@@ -90,7 +93,7 @@ fn reach_script(home: Vec<str>) -> str {
 }
 
 fn on_phone(serial: str, rest: Vec<str>) -> Vec<str> {
-    let args: Vec<str> = ["-s", serial.clone()]
+    let args: Vec<str> = ["-s", adb_serial(serial)]
     for r in rest { args.push(r.clone()) }
     args
 }
@@ -139,6 +142,7 @@ fn Host.do_job(h: Host, t: Taken) -> Outcome needs { std.sys.Process, std.sys.Fs
     try {
         match t.work {
             .Prepare => {
+                if t.emulator.len() > 0 { h.start_emulator(t)? }
                 let apps = parse_packages(h.ask_phone(t.serial, prepare_script())?)
                 Outcome { exit_code: .Some(0), apps: .Some(apps) }
             },
@@ -148,7 +152,7 @@ fn Host.do_job(h: Host, t: Taken) -> Outcome needs { std.sys.Process, std.sys.Fs
             .Screenshot => h.stream(t, ["shell", "-n", "screencap -p"], "png")?,
             .Push { file, path } => h.stream(t, ["push", h.fetch(t, file)?, path.clone()], "out")?,
             .Cleanup => {
-                h.clean(t)?
+                if t.emulator.len() > 0 { h.stop_emulator(port_of(t.serial))? } else { h.clean(t)? }
                 Outcome { exit_code: .Some(0) }
             },
         }
@@ -310,10 +314,13 @@ fn Host.report(h: Host, job: JobRef, out: Outcome) needs { std.sys.Clock, std.sy
 }
 
 /// Tells the server what is plugged in and takes in what it wants done.
-pub fn Host.sync(h: Host) needs { std.sys.Process, std.sys.Clock, http.Call } fails { Refused, Unreachable } {
-    let report = Sync { version: VERSION, running: h.bench.with({ mut b => b.running.clone() }) }
+pub fn Host.sync(h: Host) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, http.Call } fails { Refused, Unreachable } {
+    let report = Sync { version: VERSION, running: h.bench.with({ mut b => b.running.clone() }), emulators: h.emulators.offer() }
     match try ask(h.adb, ["devices", "-l"]) {
-        .Ok(text) => report.attached = parse_devices(text),
+        .Ok(text) => {
+            report.attached = parse_devices(text)
+            report.emulators_up = h.emulators.up(text)
+        },
         .Err(e) => report.error = e.message.clone(),
     }
     let orders = h.server.post<Orders, Sync>("/api/cli/host/sync", report)?

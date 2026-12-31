@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { CloudIcon, KeyRoundIcon, MonitorIcon, ServerIcon, type LucideIcon } from "lucide-react";
 import { Button, EmptyState, Heading, Stack, Text } from "@alexgorbatchev/shadcn";
-import type { IAccess, IFleetPanelProps } from "../types";
+import type { IAccess, IFleetPanelProps, IMachine } from "../types";
 import { AccessItem } from "./AccessItem";
 import { Command } from "./Command";
 import { KeyDialog } from "./KeyDialog";
@@ -24,7 +24,7 @@ export function AccessPanel({ fleet }: IFleetPanelProps): ReactElement {
               key={access.id}
               access={access}
               icon={ServerIcon}
-              description={machine?.online ? `Connected, version ${machine.version}` : "Not connected"}
+              description={machine?.online ? describeMachine(machine) : "Not connected"}
               problem={machine?.error}
               usedAt={machine?.online ? undefined : (machine?.seen_at ?? 0)}
             />
@@ -72,6 +72,11 @@ export function AccessPanel({ fleet }: IFleetPanelProps): ReactElement {
 function iconOf({ key: isKey, outside: isOutside }: IAccess): LucideIcon {
   if (isKey) return KeyRoundIcon;
   return isOutside ? CloudIcon : MonitorIcon;
+}
+
+function describeMachine({ version, emulators }: IMachine): string {
+  const connection = `Connected, version ${version}`;
+  return emulators ? `${connection}. Emulators: ${emulators}` : connection;
 }
 
 function describe({ key: isKey, outside: isOutside }: IAccess): string {

@@ -24,6 +24,12 @@ const AWAY_MS: u64 = 30_000
 const MACHINE_SILENT_MS: u64 = 15_000
 
 const PREPARE_TIMEOUT_MS: u64 = 60_000
+/// The first emulator of a version starts from nothing, which takes minutes on a busy machine.
+const EMULATOR_TIMEOUT_MS: u64 = 900_000
+/// The first port an emulator listens on; each takes two. The lower ones are left to people's own.
+const EMULATOR_PORT: u64 = 5_640
+/// An emulator cannot listen beyond port 5682.
+const EMULATORS_MAX: u64 = 20
 const CLEANUP_TIMEOUT_MS: u64 = 120_000
 const CLEANUP_TRIES: u64 = 3
 const CLEANUP_RETRY_MS: u64 = 10_000
@@ -55,6 +61,8 @@ pub struct Taken {
     pub baseline: Option<Vec<str>>
     /// Paths the loan copied files to, for `Cleanup` to remove.
     pub pushed: Vec<str>
+    /// The Android version of the emulator it is for; empty for a phone.
+    pub emulator: str = ""
 }
 
 /// How a job ended. `apps` carries the list `Prepare` read, `apk` what `Install` installed.
@@ -116,25 +124,32 @@ fn need_phone(f: Fleet, key: str) -> u64 fails { Refused } {
     f.phone_at(key) ?? fail refused(404, "no_such_phone", "No phone in the fleet is called $key.")
 }
 
+/// Like `need_phone`, for changes that make no sense on something that exists for one loan.
+fn need_real(f: Fleet, key: str) -> u64 fails { Refused } {
+    let i = need_phone(f, key)?
+    if f.phones[i].emulator.len() > 0 { fail refused(409, "emulator", "$key is an emulator, which is deleted when its loan ends.") }
+    i
+}
+
 fn need_loan(f: Fleet, id: str) -> u64 fails { Refused } {
     f.loan_at(id) ?? fail refused(404, "no_such_loan", "There is no loan $id.")
 }
 
 pub fn Fleet.rename_phone(mut f: Fleet, key: str, name: str) fails { Refused } {
-    let i = need_phone(f, key)?
+    let i = need_real(f, key)?
     check_name(f, f.phones[i].serial.clone(), name)?
     f.phones[i].name = name.clone()
 }
 
 /// Pausing lets the current loan finish. Resuming also clears whatever trouble was recorded.
 pub fn Fleet.pause_phone(mut f: Fleet, key: str, paused: bool) fails { Refused } {
-    let i = need_phone(f, key)?
+    let i = need_real(f, key)?
     f.phones[i].paused = paused
     if !paused { f.phones[i].trouble = "" }
 }
 
 pub fn Fleet.remove_phone(mut f: Fleet, key: str) fails { Refused } {
-    let i = need_phone(f, key)?
+    let i = need_real(f, key)?
     if f.holder(f.phones[i].serial.clone()) is .Some(_) {
         fail refused(409, "phone_in_use", "$key is on loan. End its loan first.")
     }
@@ -144,19 +159,73 @@ pub fn Fleet.remove_phone(mut f: Fleet, key: str) fails { Refused } {
 /// Queues a request for a phone. It is refused at once when no phone in the fleet could ever
 /// satisfy it, so a borrower never waits for something that cannot happen.
 pub fn Fleet.request(mut f: Fleet, id: str, owner: str, task: str, move want: Want, ttl_ms: u64, move ask: Option<Ask>, now: u64, access: str = "") fails { Refused } {
-    if f.phones.len() == 0 {
-        fail refused(409, "no_phones", "The fleet has no phones yet. Add one with `android-fleet phone add`.")
-    }
-    let reasons: Vec<str> = []
-    for p in f.phones {
-        if p.mismatch(want) is .Some(why) { reasons.push("${p.name} $why") }
-    }
-    if reasons.len() == f.phones.len() {
-        fail refused(409, "no_match", "No phone in the fleet matches: ${std.text.join(reasons, ", ")}.")
-    }
+    if want.emulator.len() > 0 { f.check_emulator(want)? } else { f.check_phones(want)? }
     if ask is .Some(a) { check_ask(a)? }
     f.loans.push(Loan { id: id.clone(), owner: owner.clone(), access: access.clone(), task: task.clone(), want, ttl_ms, limit_ms: LOAN_LIMIT_MS, ask, created_at: now, renewed_at: now })
     f.grant(now)
+}
+
+/// Refuses a request that no phone in the fleet could ever satisfy.
+fn Fleet.check_phones(f: Fleet, want: Want) fails { Refused } {
+    let phones = f.phones.filter({ p => p.emulator.is_empty() })
+    if phones.is_empty() {
+        fail refused(409, "no_phones", "The fleet has no phones yet. Add one with `android-fleet phone add`.")
+    }
+    let reasons: Vec<str> = []
+    for p in phones {
+        if p.mismatch(want) is .Some(why) { reasons.push("${p.name} $why") }
+    }
+    if reasons.len() == phones.len() {
+        fail refused(409, "no_match", "No phone in the fleet matches: ${std.text.join(reasons, ", ")}.")
+    }
+}
+
+/// Refuses a request for an emulator that no machine could ever start.
+fn Fleet.check_emulator(f: Fleet, want: Want) fails { Refused } {
+    if want.isolated {
+        fail refused(403, "outside", "Emulators run on the home network, so this borrower can only use phones kept off it.")
+    }
+    if want != (Want { emulator: want.emulator.clone() }) {
+        fail refused(400, "bad_want", "An emulator is chosen by its Android version alone.")
+    }
+    let known = f.emulator_versions()
+    if known.contains(want.emulator) { return }
+    fail refused(409, "no_emulator", if known.is_empty() { "No machine offers emulators." } else {
+        "No machine offers an emulator with Android ${want.emulator}, only ${std.text.join(known, ", ")}."
+    })
+}
+
+/// Every Android version some machine has an emulator for.
+pub fn Fleet.emulator_versions(f: Fleet) -> Vec<str> {
+    let known: Vec<str> = []
+    for m in f.machines {
+        if m.emulators.slots > 0 {
+            for v in m.emulators.versions { if !known.contains(v) { known.push(v.clone()) } }
+        }
+    }
+    known
+}
+
+/// Makes the record of a new emulator on a machine that has room for one. The machine starts it as
+/// the first step of the loan.
+fn Fleet.new_emulator(mut f: Fleet, version: str, now: u64) -> Option<u64> {
+    for m in f.machines.clone() {
+        let here = now <= m.seen_at + MACHINE_SILENT_MS && m.emulators.versions.contains(version)
+        for slot in 0..if here { std.num.min(m.emulators.slots, EMULATORS_MAX) } else { 0 } {
+            let serial = "emulator-${EMULATOR_PORT + slot * 2}@${m.name}"
+            if f.phone_at(serial) is .None {
+                let name = "emulator-$version"
+                let n: u64 = 1
+                while f.phone_at(name) is .Some(_) {
+                    n += 1
+                    name = "emulator-$version-$n"
+                }
+                f.phones.push(Phone { serial, name, machine: m.name.clone(), emulator: version.clone(), added_at: now, seen_at: now })
+                return .Some(f.phones.len() - 1)
+            }
+        }
+    }
+    .None
 }
 
 fn check_ask(a: Ask) fails { Refused } {
@@ -192,28 +261,40 @@ fn need_open(f: Fleet, id: str) -> u64 fails { Refused } {
     i
 }
 
-/// Lends free phones to waiting loans, oldest request first. Among the phones that fit, the one
-/// used longest ago goes first, so wear spreads across the fleet.
+/// The free phone that fits `want` and was used longest ago, so wear spreads across the fleet.
+fn Fleet.best_phone(f: Fleet, want: Want) -> Option<u64> {
+    let best: Option<u64> = .None
+    for p in 0..f.phones.len() {
+        let free = f.phones[p].unready() is .None && f.holder(f.phones[p].serial.clone()) is .None
+        if free && f.phones[p].mismatch(want) is .None {
+            let sooner = match best {
+                .Some(b) => f.phones[p].used_at < f.phones[b].used_at,
+                .None => true,
+            }
+            if sooner { best = .Some(p) }
+        }
+    }
+    best
+}
+
+/// Lends free phones, and emulators there is room for, to waiting loans, oldest request first.
 fn Fleet.grant(mut f: Fleet, now: u64) {
     for i in 0..f.loans.len() {
         if f.loans[i].state is .Waiting {
-            let best: Option<u64> = .None
-            for p in 0..f.phones.len() {
-                let free = f.phones[p].unready() is .None && f.holder(f.phones[p].serial.clone()) is .None
-                if free && f.phones[p].mismatch(f.loans[i].want) is .None {
-                    let sooner = match best {
-                        .Some(b) => f.phones[p].used_at < f.phones[b].used_at,
-                        .None => true,
-                    }
-                    if sooner { best = .Some(p) }
-                }
-            }
+            let want = f.loans[i].want.clone()
+            let emulated = want.emulator.len() > 0
+            let best = if emulated { f.new_emulator(want.emulator, now) } else { f.best_phone(want) }
             if best is .Some(p) {
                 f.phones[p].used_at = now
                 f.loans[i].phone = f.phones[p].serial.clone()
                 f.loans[i].state = .Preparing
                 f.loans[i].granted_at = now
-                let _ = push_job(mut f.loans[i], "Prepare the phone", .Prepare, PREPARE_TIMEOUT_MS, now)
+                if emulated {
+                    f.loans[i].emulator_name = f.phones[p].name.clone()
+                    let _ = push_job(mut f.loans[i], "Start the emulator", .Prepare, EMULATOR_TIMEOUT_MS, now)
+                } else {
+                    let _ = push_job(mut f.loans[i], "Prepare the phone", .Prepare, PREPARE_TIMEOUT_MS, now)
+                }
             }
         }
     }
@@ -267,7 +348,8 @@ fn end_at(mut f: Fleet, i: u64, reason: str, now: u64) {
                     .Done => {},
                 }
             }
-            let _ = push_job(mut f.loans[i], "Clean the phone", .Cleanup, CLEANUP_TIMEOUT_MS, now)
+            let title = if f.loans[i].want.emulator.len() > 0 { "Delete the emulator" } else { "Clean the phone" }
+            let _ = push_job(mut f.loans[i], title, .Cleanup, CLEANUP_TIMEOUT_MS, now)
         },
     }
 }
@@ -303,7 +385,7 @@ fn Fleet.over(f: Fleet, l: Loan, now: u64) -> Option<str> {
         return .Some("the phone joined the home network")
     }
     if f.phone_at(l.phone) is .Some(p) && !(f.phones[p].link is .Online) && now > std.num.max(f.phones[p].seen_at, l.granted_at) + AWAY_MS {
-        return .Some(UNPLUGGED.clone())
+        return .Some(if l.want.emulator.len() > 0 { "the emulator stopped" } else { UNPLUGGED.clone() })
     }
     .None
 }
@@ -368,6 +450,7 @@ pub fn Fleet.take(mut f: Fleet, machine: str, now: u64) -> Option<Taken> {
         timeout_ms: f.loans[i].jobs[n].timeout_ms,
         baseline: f.loans[i].baseline.clone(),
         pushed: pushed_paths(f.loans[i]),
+        emulator: f.loans[i].want.emulator.clone(),
     })
 }
 
@@ -395,8 +478,9 @@ pub fn Fleet.stop_job(mut f: Fleet, id: str, n: u64, now: u64) fails { Refused }
     }
 }
 
+/// An emulator that is not running can still be started or deleted.
 fn Fleet.reachable(f: Fleet, serial: str, machine: str) -> bool {
-    f.phones.any({ p => p.serial == serial && p.machine == machine && p.link is .Online })
+    f.phones.any({ p => p.serial == serial && p.machine == machine && (p.link is .Online || p.emulator.len() > 0) })
 }
 
 /// Whether a running job should stop, because its loan ended or its borrower said so.
@@ -424,6 +508,9 @@ pub fn Fleet.finish(mut f: Fleet, id: str, n: u64, machine: str, move out: Outco
             if ok {
                 f.loans[i].baseline = out.apps.clone()
                 if f.loans[i].state is .Preparing { f.loans[i].state = .Active }
+            } else if f.loans[i].state is .Preparing && f.loans[i].want.emulator.len() > 0 {
+                // Another try would most likely fail the same way, so the borrower gets to know why.
+                end_at(mut f, i, "the emulator could not start: ${out.error}", now)
             } else if f.loans[i].state is .Preparing {
                 // The borrower did nothing wrong, so it goes back in line for another phone.
                 f.trouble(f.loans[i].phone.clone(), "It could not be prepared: ${out.error}")
@@ -450,6 +537,8 @@ fn Fleet.finish_cleanup(mut f: Fleet, i: u64, ok: bool, error: str, now: u64) {
     }
     f.loans[i].state = .Ended
     f.loans[i].ended_at = now
+    let serial = f.loans[i].phone.clone()
+    f.phones.retain({ p => p.emulator.is_empty() || p.serial != serial })
 }
 
 fn Fleet.trouble(mut f: Fleet, serial: str, why: str) {
@@ -461,7 +550,7 @@ fn Fleet.trouble(mut f: Fleet, serial: str, why: str) {
 pub fn Fleet.recover(mut f: Fleet, now: u64) {
     for m in mut f.machines { m.seen_at = now }
     for p in mut f.phones {
-        if p.link is .Online { p.seen_at = now }
+        if p.link is .Online || p.emulator.len() > 0 { p.seen_at = now }
     }
     for l in mut f.loans { l.renewed_at = now }
 }
@@ -510,6 +599,7 @@ pub fn Fleet.see(mut f: Fleet, machine: str, attached: Vec<Attached>, running: V
     f.lost_jobs(machine, running, now)
     let fresh: Vec<str> = []
     for p in mut f.phones {
+        if p.emulator.len() > 0 { continue }
         let found: Option<Link> = .None
         for a in attached {
             if a.serial == p.serial { found = .Some(a.link) }
@@ -527,6 +617,23 @@ pub fn Fleet.see(mut f: Fleet, machine: str, attached: Vec<Attached>, running: V
         } else if p.machine == machine {
             p.link = .Offline
         }
+    }
+    fresh
+}
+
+/// Takes in which emulators `machine` can run and which of them answer. Returns the ones that just
+/// started to, which need reading. One that is being started counts as heard of.
+pub fn Fleet.see_emulators(mut f: Fleet, machine: str, offer: Offer, up: Vec<str>, now: u64) -> Vec<str> {
+    if f.machines.find_index({ m => m.name == machine }) is .Some(m) { f.machines[m].emulators = offer.clone() }
+    let starting: Vec<str> = []
+    for l in f.loans { if l.state is .Preparing { starting.push(l.phone.clone()) } }
+    let fresh: Vec<str> = []
+    for p in mut f.phones {
+        if p.emulator.is_empty() || p.machine != machine { continue }
+        let answers = up.contains(p.serial)
+        if answers && !(p.link is .Online) { fresh.push(p.serial.clone()) }
+        p.link = if answers { .Online } else { .Offline }
+        if answers || starting.contains(p.serial) { p.seen_at = now }
     }
     fresh
 }

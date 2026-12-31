@@ -13,6 +13,7 @@ interface IPhoneMenuProps {
 
 type OpenDialog = "details" | "rename" | "remove" | null;
 
+/** What the owner can do with a phone. An emulator belongs to its loan, so it can only be looked at. */
 export function PhoneMenu({ phone }: IPhoneMenuProps): ReactElement {
   const { change, attempt } = useFleetActions();
   const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -32,22 +33,30 @@ export function PhoneMenu({ phone }: IPhoneMenuProps): ReactElement {
                 <CameraIcon aria-hidden="true" />
                 New picture
               </MenuItem>
-              <MenuItem onClick={() => setDialog("rename")}>
-                <PencilIcon aria-hidden="true" />
-                Rename
-              </MenuItem>
-              <MenuItem onClick={() => attempt((api) => api.pausePhone(phone.serial, !phone.paused))}>
-                {phone.paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
-                {phone.paused ? "Resume lending" : "Pause lending"}
-              </MenuItem>
+              {!phone.emulator && (
+                <>
+                  <MenuItem onClick={() => setDialog("rename")}>
+                    <PencilIcon aria-hidden="true" />
+                    Rename
+                  </MenuItem>
+                  <MenuItem onClick={() => attempt((api) => api.pausePhone(phone.serial, !phone.paused))}>
+                    {phone.paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
+                    {phone.paused ? "Resume lending" : "Pause lending"}
+                  </MenuItem>
+                </>
+              )}
             </MenuGroup>
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuItem variant="destructive" onClick={() => setDialog("remove")}>
-                <Trash2Icon aria-hidden="true" />
-                Remove from fleet
-              </MenuItem>
-            </MenuGroup>
+            {!phone.emulator && (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuItem variant="destructive" onClick={() => setDialog("remove")}>
+                    <Trash2Icon aria-hidden="true" />
+                    Remove from fleet
+                  </MenuItem>
+                </MenuGroup>
+              </>
+            )}
           </>
         }
       />

@@ -145,7 +145,7 @@ const config: IGlossaryConfig = {
       target: 'role=region[name="pixel-8"] >> data-testid=ToneLabel',
       spotlight: true,
     },
-    P04: { source: "src/components/LoanLink.tsx", target: "data-testid=LoanLink", spotlight: true },
+    P04: { source: "src/components/LoanLink.tsx", target: "data-testid=LoanLink >> nth=0", spotlight: true },
     P05: {
       source: "src/components/PhoneMenu.tsx",
       target: "role=menu",
@@ -217,7 +217,7 @@ const config: IGlossaryConfig = {
       prepare: click("tab", "Access"),
     },
     A02: {
-      source: ["src/components/AccessPanel.tsx#{borrowers.map(", "src/components/AccessPanel.tsx#function describe"],
+      source: ["src/components/AccessPanel.tsx#{borrowers.map(", "src/components/AccessPanel.tsx#function describe({"],
       target: 'role=region[name="Borrowers"] >> data-testid=AccessItem >> nth=0',
       spotlight: true,
       viewport: NARROW,

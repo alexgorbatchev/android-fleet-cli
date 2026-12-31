@@ -27,6 +27,16 @@ export const PauseAndPicture: Story = {
   },
 };
 
+export const Emulator: Story = {
+  args: { phone: factory_phone({ name: "emulator-17", emulator: "17" }) },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Actions for emulator-17" }));
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Details" })).toBeVisible());
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    await expect(items).toEqual(["Details", "New picture"]);
+  },
+};
+
 export const Resume: Story = {
   args: { phone: factory_phone({ paused: true }) },
   play: async ({ canvas, userEvent }) => {

@@ -26,6 +26,7 @@ test("describes a phone by its serial number until it was read", () => {
     loan: "",
     shot_at: 0,
     seen_at: 0,
+    emulator: "",
   };
   const facts = {
     model: "Pixel 7a",
@@ -42,4 +43,5 @@ test("describes a phone by its serial number until it was read", () => {
   };
   expect(describePhone(unread)).toBe("A1B2C3D4");
   expect(describePhone({ ...unread, facts })).toBe("Pixel 7a, Android 16");
+  expect(describePhone({ ...unread, facts, emulator: "17" })).toBe("Emulator, Android 17");
 });

@@ -1,0 +1,281 @@
+/// Emulators on this machine. The first loan of an Android version boots it from nothing and saves its
+/// state; every loan then starts a throwaway copy of that state, so each borrower gets the same clean
+/// Android within seconds and nothing is ever written back.
+namespace fleet
+
+/// What this machine needs to run emulators. No slots means that it runs none.
+pub struct Emulators {
+    pub sdk: str = ""
+    /// Where saved states and running emulators are kept.
+    pub dir: str = ""
+    pub slots: u64 = 0
+    pub images: Vec<Image> = []
+    /// What gives access to virtualization on Linux.
+    pub kvm: str = KVM
+}
+
+/// An installed Android system image.
+@derive(Eq, Show)
+pub struct Image {
+    /// Android version, such as `17`.
+    pub version: str
+    /// Its directory below the SDK.
+    pub path: str
+    pub tag: str
+    pub abi: str
+    pub revision: str
+}
+
+/// The name of the saved state inside an emulator's directory.
+const SNAPSHOT: str = "ready"
+/// How long Android gets to finish its own work before its state is saved.
+const SETTLE_MS: u64 = 20_000
+const STOP_TRIES: u64 = 40
+
+/// The Android version of an API level, or `None` for one too old to offer.
+fn android_of(api: u64) -> Option<str> {
+    if api >= 33 { return .Some("${api - 20}") }
+    match api {
+        32 => .Some("12L"),
+        31 => .Some("12"),
+        30 => .Some("11"),
+        29 => .Some("10"),
+        _ => .None,
+    }
+}
+
+/// Reads the `source.properties` of a system image.
+pub fn parse_image(text: str, path: str) -> Option<Image> {
+    let image = Image { version: "", path: path.clone(), tag: "", abi: "", revision: "" }
+    for line in text.lines() {
+        if after(line, "AndroidVersion.ApiLevel=") is .Some(v) { image.version = android_of(number(v.split(".")[0])) ?? "" }
+        if after(line, "SystemImage.TagId=") is .Some(v) { image.tag = v }
+        if after(line, "SystemImage.Abi=") is .Some(v) { image.abi = v }
+        if after(line, "Pkg.Revision=") is .Some(v) { image.revision = v }
+    }
+    if image.version.len() == 0 || image.abi.len() == 0 { .None } else { .Some(image) }
+}
+
+/// One image per Android version, newest version first. Google's plain image is preferred, because on
+/// an Intel or AMD machine it also runs apps built only for ARM.
+pub fn choose_images(found: Vec<Image>, abi: str) -> Vec<Image> {
+    let best: Vec<Image> = []
+    for image in found {
+        if image.abi != abi || !(image.tag == "google_apis" || image.tag == "default") { continue }
+        match best.find_index({ b => b.version == image.version }) {
+            .None => best.push(image.clone()),
+            .Some(i) => {
+                let better = if image.tag != best[i].tag { image.tag == "google_apis" } else { newer(version_of(api_dir(image)), version_of(api_dir(best[i]))) }
+                if better { best[i] = image.clone() }
+            },
+        }
+    }
+    best.sort_by({ a, b =>
+        let (x, y) = (version_of(api_dir(a)), version_of(api_dir(b)))
+        if newer(x, y) { .Less } else if newer(y, x) { .Greater } else { .Equal }
+    })
+    best
+}
+
+/// `36.1` from `system-images/android-36.1/google_apis/x86_64`.
+fn api_dir(image: Image) -> str {
+    let parts = image.path.split("/")
+    if parts.len() > 1 { parts[1].replace("android-", "") } else { "" }
+}
+
+/// The system images installed in `sdk` that this machine can run at full speed.
+fn find_images(sdk: str) -> Vec<Image> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<Image> = []
+    for api in std.sys.Fs.list("$sdk/system-images") catch { _ => return [] } {
+        for tag in std.sys.Fs.list("$sdk/system-images/${api.name}") catch { _ => [] } {
+            for abi in std.sys.Fs.list("$sdk/system-images/${api.name}/${tag.name}") catch { _ => [] } {
+                let path = "system-images/${api.name}/${tag.name}/${abi.name}"
+                if parse_image(read_lossy("$sdk/$path/source.properties"), path) is .Some(image) { found.push(image) }
+            }
+        }
+    }
+    let cpu = ask("uname", ["-m"]) catch { _ => "" }
+    choose_images(found, if cpu.trim() == "x86_64" { "x86_64" } else { "arm64-v8a" })
+}
+
+pub fn Emulators.offer(e: Emulators) -> Offer {
+    if e.slots == 0 { return Offer {} }
+    Offer { slots: e.slots, versions: e.images.map({ i => i.version.clone() }) }
+}
+
+/// What keeps this machine from running emulators; empty when nothing does.
+fn emulator_trouble(sdk: str, images: Vec<Image>) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !is_file("$sdk/emulator/emulator") { return "the emulator is not installed; run `sdkmanager emulator`" }
+    if images.is_empty() {
+        return "no Android image is installed; run `sdkmanager 'system-images;android-36;google_apis;x86_64'`, or `arm64-v8a` on an ARM machine"
+    }
+    // Someone who has just joined the group is not in it until the next sign-in; `sg` covers that.
+    let usable = try ask("sh", ["-c", "{ ${may_use(KVM)}; } || id -nG \"$$(id -un)\" | tr ' ' '\\n' | grep -qx kvm"])
+    if usable is .Err(_) { return "this user may not use /dev/kvm; run `android-fleet host setup --emulators <count>`" }
+    ""
+}
+
+/// The part of an emulator's serial that ADB knows it by: `emulator-5640` of `emulator-5640@devbox`.
+fn adb_serial(serial: str) -> str { serial.split("@")[0].clone() }
+
+fn port_of(serial: str) -> str { adb_serial(serial).replace("emulator-", "") }
+
+fn Emulators.run_dir(e: Emulators, port: str) -> str { "${e.dir}/run/${file_name(port)}" }
+
+/// A saved state belongs to one revision of one image, so an updated image gets a new one.
+fn state_name(image: Image) -> str { file_name("android-${api_dir(image)}-${image.tag}-r${image.revision}") }
+
+/// Deletes the saved states that no installed image uses any more. Each takes several gigabytes.
+fn Emulators.drop_old_states(e: Emulators) needs { std.sys.Fs, std.sys.Stdio } {
+    let used = e.images.map({ i => state_name(i) })
+    for entry in std.sys.Fs.list(e.dir) catch { _ => [] } {
+        let name = entry.name.replace(".avd", "").replace(".ini", "")
+        if name == entry.name || used.contains(name) { continue }
+        let path = "${e.dir}/${entry.name}"
+        let gone = try { if entry.name.ends_with(".avd") { std.sys.Fs.remove_tree(path)? } else { std.sys.Fs.remove(path)? } }
+        if gone is .Err(_) { std.sys.Stdio.eprintln("$path is no longer needed but could not be deleted.") }
+    }
+}
+
+/// The virtual phone every emulator is.
+fn avd_config(image: Image, name: str) -> str {
+    std.text.join([
+        "AvdId=$name", "abi.type=${image.abi}", "hw.cpu.arch=${if image.abi == "x86_64" { "x86_64" } else { "arm64" }}", "hw.cpu.ncore=4",
+        "hw.ramSize=4096", "vm.heapSize=512", "disk.dataPartition.size=8G", "hw.lcd.width=1080", "hw.lcd.height=2400", "hw.lcd.density=420",
+        "hw.keyboard=yes", "hw.gpu.enabled=yes", "hw.gpu.mode=auto", "hw.audioInput=no", "hw.sdCard=no", "PlayStore.enabled=no",
+        "tag.id=${image.tag}", "image.sysdir.1=${image.path}/", "",
+    ], "\n")
+}
+
+/// Starts an emulator in the background, where it outlives this program, and notes its process.
+fn Emulators.start_script(e: Emulators, port: str, name: str, flags: str) -> str {
+    let run = e.run_dir(port)
+    "export ANDROID_AVD_HOME=${quoted(e.dir)} ANDROID_HOME=${quoted(e.sdk)} ANDROID_SDK_ROOT=${quoted(e.sdk)}\nnohup nice -n 5 ${quoted("${e.sdk}/emulator/emulator")} -avd $name -port $port $flags -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >${quoted("$run/log")} 2>&1 </dev/null &\necho $$! >${quoted("$run/pid")}\n"
+}
+
+const KVM: str = "/dev/kvm"
+
+/// Tests whether this process may use the machine's virtualization, without which an emulator is
+/// unusable.
+fn may_use(kvm: str) -> str { "[ \"$$(uname)\" != Linux ] || [ -w ${quoted(kvm)} ]" }
+
+fn Host.start(h: Host, port: str, name: str, flags: str) needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let run = h.emulators.run_dir(port)
+    try {
+        std.sys.Fs.remove_tree(run)?
+        std.sys.Fs.make_dir_all(run)?
+        std.sys.Fs.write("$run/start.sh", std.bytes.of_str(h.emulators.start_script(port, name, flags)))?
+    } catch { e => fail failed_io(e) }
+    let script = "sh ${quoted("$run/start.sh")}"
+    let direct = try ask("sh", ["-c", may_use(h.emulators.kvm)])
+    // Joining a group counts only from the next sign-in, except through `sg`.
+    let _ = if direct is .Ok(_) { ask("sh", ["-c", script])? } else { ask("sg", ["kvm", "-c", script])? }
+}
+
+/// Waits until Android answers on `port`.
+fn Host.wait_until_up(h: Host, t: Taken, port: str, deadline: u64) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Failed } {
+    let run = h.emulators.run_dir(port)
+    loop {
+        if h.stopping(t.job()) { fail Failed { message: "It was stopped." } }
+        if std.sys.Clock.now() > deadline { fail Failed { message: "Android did not finish starting in time." } }
+        let alive = try ask("sh", ["-c", "kill -0 \"$$(cat ${quoted("$run/pid")})\""])
+        if alive is .Err(_) { fail Failed { message: last_error(read_lossy("$run/log")) } }
+        let booted = h.ask_phone("emulator-$port", "[ \"$$(getprop sys.boot_completed)\" = 1 ] && pm list packages") catch { _ => "" }
+        if booted.contains("package:") { return }
+        std.sys.Clock.sleep(std.time.millis(1_000))
+    }
+}
+
+/// The last thing an emulator complained about.
+pub fn last_error(log: str) -> str {
+    let said: str = "The emulator ended by itself."
+    for line in log.lines() {
+        for mark in ["FATAL", "ERROR"] {
+            if after(line.trim(), mark) is .Some(rest) { said = rest.replace("|", "").trim().clone() }
+        }
+    }
+    said
+}
+
+/// Makes the saved state of `image` unless there is one. Loans of the same version take turns, so
+/// only the first one does the work.
+fn Host.save_state(h: Host, t: Taken, image: Image, port: str, deadline: u64) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Failed } {
+    let name = state_name(image)
+    let dir = h.emulators.dir.clone()
+    std.sys.Fs.make_dir_all(dir) catch { e => fail failed_io(e) }
+    let turn = std.sys.Fs.lock_path("$dir/$name.lock") catch { e => fail failed_io(e) }
+    let made = try h.make_state(t, image, port, deadline)
+    std.sys.Fs.Lock.release(move turn)
+    made?
+}
+
+fn Host.make_state(h: Host, t: Taken, image: Image, port: str, deadline: u64) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Failed } {
+    let name = state_name(image)
+    let dir = h.emulators.dir.clone()
+    if is_file("$dir/$name.avd/saved") { return }
+    try {
+        std.sys.Fs.remove_tree("$dir/$name.avd")?
+        std.sys.Fs.make_dir_all("$dir/$name.avd")?
+        std.sys.Fs.write("$dir/$name.ini", std.bytes.of_str("avd.ini.encoding=UTF-8\npath=$dir/$name.avd\n"))?
+        std.sys.Fs.write("$dir/$name.avd/config.ini", std.bytes.of_str(avd_config(image, name)))?
+    } catch { e => fail failed_io(e) }
+    h.start(port, name, "-no-snapshot")?
+    h.wait_until_up(t, port, deadline)?
+    std.sys.Clock.sleep(std.time.millis(h.settle_ms.to_i64()))
+    let _ = ask(h.adb, on_phone("emulator-$port", ["shell", "-n", "input keyevent KEYCODE_HOME"]))?
+    let saving = std.sys.command(h.adb)
+    saving.args = on_phone("emulator-$port", ["emu", "avd", "snapshot", "save", SNAPSHOT.clone()])
+    // It writes all of the emulator's memory to disk.
+    saving.timeout_ns = 180_000 * NS_PER_MS
+    let said = std.sys.Process.run_status(saving) catch { e => fail failed_io(e) }
+    if !said.stdout.contains("OK") { fail Failed { message: "Its state could not be saved: ${said.stdout.trim()}" } }
+    h.stop_emulator(port)?
+    std.sys.Fs.write("$dir/$name.avd/saved", []) catch { e => fail failed_io(e) }
+}
+
+/// Starts the emulator of a loan.
+fn Host.start_emulator(h: Host, t: Taken) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Failed } {
+    let port = port_of(t.serial)
+    let deadline = std.sys.Clock.now() + t.timeout_ms * NS_PER_MS
+    let images = h.emulators.images.filter({ i => i.version == t.emulator })
+    if images.is_empty() { fail Failed { message: "This machine no longer has Android ${t.emulator}." } }
+    // Whatever still runs on this port belongs to a loan that is over.
+    h.stop_emulator(port)?
+    h.save_state(t, images[0], port, deadline)?
+    h.start(port, state_name(images[0]), "-read-only -snapshot $SNAPSHOT -force-snapshot-load -no-snapshot-save")?
+    h.wait_until_up(t, port, deadline)?
+    std.sys.Fs.write("${h.emulators.run_dir(port)}/up", []) catch { e => fail failed_io(e) }
+}
+
+/// Stops the emulator on `port`, if there is one. Nothing it changed was kept anywhere.
+fn Host.stop_emulator(h: Host, port: str) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Failed } {
+    let run = h.emulators.run_dir(port)
+    if !is_file("$run/pid") { return }
+    std.sys.Fs.remove("$run/up") catch { _ => {} }
+    let _ = try ask(h.adb, on_phone("emulator-$port", ["emu", "kill"]))
+    // Another program may have been given the same process number since, so its command is compared.
+    let mine = "pid=$$(cat ${quoted("$run/pid")}); ps -o args= -p \"$$pid\" | grep -q -- '-port $port '"
+    for i in 0..STOP_TRIES {
+        let running = try ask("sh", ["-c", mine.clone()])
+        if running is .Err(_) {
+            std.sys.Fs.remove_tree(run) catch { e => fail failed_io(e) }
+            return
+        }
+        if i == STOP_TRIES / 2 { let _ = try ask("sh", ["-c", "$mine && kill -9 \"$$pid\""]) }
+        std.sys.Clock.sleep(std.time.millis(500))
+    }
+    fail Failed { message: "The emulator on port $port does not stop." }
+}
+
+/// The emulators that were started for a loan and answer, according to `adb devices`.
+fn Emulators.up(e: Emulators, devices: str) -> Vec<str> needs { std.sys.Fs } {
+    let up: Vec<str> = []
+    if e.slots == 0 { return up }
+    for line in devices.lines() {
+        let parts = words(line)
+        if parts.len() > 1 && parts[0].starts_with("emulator-") && parts[1] == "device" && is_file("${e.run_dir(port_of(parts[0]))}/up") {
+            up.push(parts[0].clone())
+        }
+    }
+    up
+}

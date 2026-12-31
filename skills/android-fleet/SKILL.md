@@ -1,10 +1,10 @@
 ---
 name: android-fleet
-description: Use when testing an Android app on a real phone, borrowing a phone by name, model, Android version, processor, graphics chip or feature such as NFC, running instrumentation tests on one or all phones, taking screenshots or logs from a borrowed phone, or setting up a machine to lend its phones with android-fleet.
+description: Use when testing an Android app on a real phone or a fresh emulator, borrowing a phone by name, model, Android version, processor, graphics chip or feature such as NFC, running instrumentation tests on one or all phones, taking screenshots or logs from a borrowed phone, or setting up a machine to lend its phones or emulators with android-fleet.
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-30 11:00
-  last_modified: 2026-12-30 13:40
+  last_modified: 2026-12-31 06:22
   status: current
 ---
 
@@ -58,6 +58,16 @@ Any phone does unless the change needs something particular. Ask for what the ch
 
 A request waits in line as long as it takes. When no phone in the fleet has what was asked for, it stops at once with status 3 and says what each phone lacks. Report that as "not tested on a real phone", and do not drop the requirement to get any phone.
 
+## Use an emulator
+
+`--emulator <version>` makes a new emulator with that Android version for `run` or `loan create`, and deletes it afterwards. `phone list` shows which versions there are.
+
+```sh
+AGENT=1 android-fleet run app.apk --emulator 17
+```
+
+Use one for quick checks while working, for an Android version no phone has, or for a device without any apps or settings. It has no real graphics chip, camera, NFC or battery, and never replaces a check on a real phone. Its graphics are drawn by the processor, so a game may show a black screen for the first half minute and run at less than one frame per second: give it `--for 60s`, and measure speed on a real phone. It cannot be combined with the options above. With `--phones 3` it runs on three emulators; `--phones all` is refused. The first loan of an Android version on a machine takes several minutes, later ones about a minute. Cloud agents and access keys cannot use emulators.
+
 ## Sign in
 
 `AGENT=1 android-fleet whoami` shows the server and name in use. When it says that this machine is not signed in:
@@ -79,6 +89,8 @@ AGENT=1 android-fleet host check
 
 The user approves the machine on the page. On each phone, the user turns off the screen lock, turns on USB debugging, plugs it in, and allows the computer with **Always allow from this computer**. Then add it with `phone add <serial> <name>`. For cloud agents, the phone must be on a Wi-Fi that cannot reach the home network, with the home Wi-Fi forgotten.
 
+`host setup --emulators 2` also lets the machine run up to two emulators at once, each with 4 processor cores and 4 GB of memory. It offers the Android versions whose system images are installed: `sdkmanager emulator 'system-images;android-36;google_apis;x86_64'`, or `arm64-v8a` on an ARM machine. On Linux it adds the user to the group `kvm` as root. `--emulators 0` stops offering them.
+
 ## Commands
 
 | Command | Options and defaults |
@@ -95,7 +107,7 @@ The user approves the machine on the page. On each phone, the user turns off the
 | `phone list` | `--features` bool, `false` |
 | `phone inspect <phone>`, `phone screenshot <phone> <file>` | |
 | `phone add <serial> <name>`, `phone rename <phone> <name>`, `phone pause <phone>`, `phone resume <phone>`, `phone rm <phone>` | Only when the user asks |
-| `host setup` | `--server` address; `--name` text; `--dry-run` bool, `false` |
+| `host setup` | `--server` address; `--name` text; `--emulators` count, unchanged when left out; `--dry-run` bool, `false` |
 | `host check`, `host run` | `host run` is what the background service runs |
 | `server run` | `--data-dir`; `--public-url`; `--address`, `127.0.0.1`; `--api-port`, `7801`; `--page-port`, `7800` |
 | `login [address]` | `--name` text; `--no-browser` bool, `false` |
@@ -110,7 +122,7 @@ Times are written as `90s`, `20m` or `2h`.
 | `0` | It worked |
 | `1` | The app, its tests or the command failed; or this program did |
 | `2` | Wrong use, not signed in, or a file or tool is missing |
-| `3` | No phone was used: none fits, the request was refused, or the server could not be reached |
+| `3` | No phone or emulator was used: none fits, the request was refused, or the server could not be reached |
 
 `run` prints `STOP:` instead of `FAIL:` when a phone was not tried to the end, so the app is not to blame.
 

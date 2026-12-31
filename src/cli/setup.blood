@@ -49,9 +49,40 @@ fn set_up(say: Say, o: SetupHost) -> u8
             say.line("sign-in: done")?
         }
     }
-    if linux { set_up_systemd(say, tools.sdk, o.dry_run)? } else { set_up_launchd(say, tools.sdk, o.dry_run)? }
+    let changed = match o.emulators { .Some(slots) => set_up_emulators(say, tools.sdk, slots, o.dry_run)?, .None => false }
+    if linux { set_up_systemd(say, tools.sdk, changed, o.dry_run)? } else { set_up_launchd(say, tools.sdk, changed, o.dry_run)? }
     if !o.dry_run { say.done("This machine offers its phones. Add new ones on the server's page, or with `android-fleet phone add`.")? }
     0
+}
+
+/// Lets this machine run up to `slots` emulators at once. Returns whether that changed.
+fn set_up_emulators(say: Say, sdk: str, slots: u64, dry_run: bool) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    if slots > EMULATORS_MAX { fail Stop { code: MISUSED, message: "A machine can run at most $EMULATORS_MAX emulators." } }
+    let images = find_images(sdk)
+    let offered = Offer { slots, versions: images.map({ i => i.version.clone() }) }
+    let words = if slots == 0 { "none" } else { offered.words() }
+    let trouble = if slots == 0 { "" } else { emulator_trouble(sdk, images) }
+    // Only the missing permission can be repaired from here.
+    if trouble.contains("/dev/kvm") {
+        let user = ask("id", ["-un"]) catch { Failed { message } => fail Stop { code: MISUSED, message: "The user's name is unknown: $message" } }
+        let name = user.trim().clone()
+        if dry_run {
+            say.line("virtualization: would add $name to the group kvm as root")?
+        } else {
+            must(as_root("usermod", ["-aG", "kvm", name.clone()]), "Root access is needed to let $name use /dev/kvm. Run this command in a terminal, where it can ask for your password.")?
+            say.line("virtualization: allowed for $name")?
+        }
+    } else if trouble.len() > 0 {
+        fail Stop { code: MISUSED, message: "Emulators cannot run here: $trouble." }
+    }
+    if load_emulators()? == slots {
+        say.line("emulators: $words")?
+        return false
+    }
+    say.line(if dry_run { "emulators: would offer $words" } else { "emulators: now offering $words" })?
+    if !dry_run { save_text(EMULATORS_FILE, std.json.encode<EmulatorChoice>(EmulatorChoice { slots }))? }
+    true
 }
 
 /// Lets this user open phones over USB.
@@ -92,19 +123,19 @@ fn must(done: bool, message: str) fails { Stop } {
     if !done { fail Stop { code: FAILED, message: message.clone() } }
 }
 
-fn set_up_systemd(say: Say, sdk: str, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+fn set_up_systemd(say: Say, sdk: str, restart: bool, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
     let config = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home_dir()?}/.config"
     let path = "$config/systemd/user/$UNIT"
     let unit = systemd_unit(own_program(), sdk)
     if dry_run {
-        say.line(if read_lossy(path) == unit { "service: ready" } else { "service: would write $path and start it:\n$unit" })?
+        say.line(if read_lossy(path) == unit { if restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$unit" })?
         return
     }
     let changed = put(path, unit)?
     must(attended("systemctl", ["--user", "daemon-reload"]), "systemd did not read the new service.")?
     must(attended("systemctl", ["--user", "enable", "--quiet", UNIT.clone()]), "The service could not be enabled.")?
     let running = ask("systemctl", ["--user", "is-active", UNIT.clone()]) catch { _ => "" }
-    if changed || running.trim() != "active" {
+    if changed || restart || running.trim() != "active" {
         must(attended("systemctl", ["--user", "restart", UNIT.clone()]), "The service did not start. See `journalctl --user -u $UNIT`.")?
     }
     let lingers = ask("loginctl", ["show-user", "--property=Linger", "--value", std.sys.Env.var("USER") ?? ""]) catch { _ => "" }
@@ -114,17 +145,17 @@ fn set_up_systemd(say: Say, sdk: str, dry_run: bool) needs { std.sys.Env, std.sy
     say.line("service: running, and starts with the machine")?
 }
 
-fn set_up_launchd(say: Say, sdk: str, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+fn set_up_launchd(say: Say, sdk: str, restart: bool, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
     let home = home_dir()?
     let path = "$home/Library/LaunchAgents/$AGENT_LABEL.plist"
     let agent = launch_agent(own_program(), sdk, "$home/Library/Logs/android-fleet-host.log")
     if dry_run {
-        say.line(if read_lossy(path) == agent { "service: ready" } else { "service: would write $path and start it:\n$agent" })?
+        say.line(if read_lossy(path) == agent { if restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$agent" })?
         return
     }
     let user = ask("id", ["-u"]) catch { Failed { message } => fail Stop { code: FAILED, message } }
     let domain = "gui/${user.trim()}"
-    if put(path, agent)? {
+    if put(path, agent)? || restart {
         // Nothing is loaded the first time.
         let _ = try ask("launchctl", ["bootout", "$domain/$AGENT_LABEL"])
     }
@@ -151,6 +182,7 @@ fn check_host(say: Say) -> u8
     }
     problems.push(("sign-in", if load_saved(HOST_FILE)? is .Some(s) { host_sign_in(s) } else { "missing; run `android-fleet host setup`" }))
     problems.push(("home network", if home_addresses().is_empty() { "its addresses are unknown, so no phone counts as kept off it" } else { "" }))
+    if load_emulators()? > 0 { problems.push(("emulators", emulator_trouble(tools.sdk, find_images(tools.sdk)))) }
     for (name, trouble) in problems {
         if trouble.len() > 0 { bad += 1 }
         rows.push([name.clone(), if trouble.len() > 0 { trouble.clone() } else { "ready" }])

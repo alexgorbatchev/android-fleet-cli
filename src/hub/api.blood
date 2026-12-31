@@ -76,7 +76,13 @@ pub fn hash_of(secret: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.
 
 fn ok<T: std.Json>(value: T) -> http.Response { http.Response.json(200, value) }
 
-fn text_param(req: http.Request, i: u64) -> str { req.param(i) ?? "" }
+/// A part of the address, with `%40` and the like read as the characters they stand for.
+fn text_param(req: http.Request, i: u64) -> str {
+    let raw = req.param(i) ?? ""
+    let text: str = ""
+    std.url.decode_segment(raw, mut text) catch { _ => return raw }
+    text
+}
 
 fn whole_number(text: str) -> u64 fails { Refused } {
     std.num.parse_u64(text) catch { _ => fail refused(400, "bad_number", "$text is not a number.") }
@@ -327,6 +333,7 @@ fn Broker.sync(b: Broker, report: Sync, machine: str, now: u64) -> Orders needs 
     let (orders, changed) = b.with({ mut h =>
         let before = h.state.fleet.clone()
         h.see(machine, report.attached, .Some(report.running.clone()), now)
+        h.see_emulators(machine, report.emulators, report.emulators_up, now)
         if h.state.fleet.machines.find_index({ m => m.name == machine }) is .Some(m) {
             h.state.fleet.machines[m].version = report.version.clone()
             h.state.fleet.machines[m].error = report.error.clone()

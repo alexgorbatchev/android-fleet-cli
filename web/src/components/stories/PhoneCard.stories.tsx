@@ -24,12 +24,28 @@ export const OnLoan: Story = {
   },
 };
 
+export const Emulator: Story = {
+  args: {
+    phone: factory_phone({
+      name: "emulator-17",
+      emulator: "17",
+      status: "Starting",
+      tone: "busy",
+      facts: null,
+      battery: null,
+    }),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Emulator, Android 17")).toBeVisible();
+  },
+};
+
 export const Away: Story = {
   args: {
     phone: factory_phone({ status: "Not connected", tone: "off", seen_at: Date.now() - 7_200_000, battery: null }),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(/Computer: workshop, last seen/)).toHaveTextContent("2h ago");
+    await expect(canvas.getByText(/Computer: workshop\. Phone last seen/)).toHaveTextContent("2h ago");
   },
 };
 

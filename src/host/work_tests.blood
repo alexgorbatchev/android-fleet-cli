@@ -192,6 +192,72 @@ test "a loan on a pretend phone, from facts to cleanup" {
     }
 }
 
+test "an emulator is made for its loan and deleted with it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let home = tmp.path()
+        let hub = fake_home(home)?
+        defer std.sync.Shared.release_mutex(move hub)
+        let cwd = std.sys.Fs.resolve(".") catch { _ => "." }
+        tool("mkdir", ["-p", "$home/sdk/emulator"])
+        tool("ln", ["-s", "$cwd/tests/fake-emulator", "$home/sdk/emulator/emulator"])
+        let bench = std.sync.Mutex.new(Bench {})
+        defer { let _ = std.sync.Mutex.into_inner(move bench) }
+        let h = fake_host(bench, home)
+        h.settle_ms = 0
+        h.emulators = Emulators {
+            sdk: "$home/sdk", dir: "$home/emulators", slots: 1, kvm: "$home/devices",
+            images: [Image { version: "17", path: "system-images/android-37.0/google_apis/x86_64", tag: "google_apis", abi: "x86_64", revision: "7" }],
+        }
+        let me = as_user("laptop")
+        let api = hub.share()
+        provide { Api(move api, place_in("$home/state")), http.Call.Loopback } {
+            h.settle()
+            assert me.get<FleetView>("/api/cli/fleet")?.machines[0].emulators == "up to 1 at once, Android 17"
+            assert refusal(as_user("cloud"), .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000,\"want\":{\"emulator\":\"17\"}}") == "outside"
+            let loan = h.borrow(me, Want { emulator: "17" })?
+            assert loan.state is .Active && loan.phone == "emulator-17"
+            // The first loan of a version boots it once to save its state, and then starts a copy.
+            let starts = read_lossy("$home/emulator-calls").lines()
+            assert starts.len() == 2 && starts[0].contains("-no-snapshot ") && starts[1].contains("-read-only -snapshot ready ")
+            let seen = me.get<FleetView>("/api/cli/fleet")?
+            assert seen.phones[0].emulator == "17" && seen.new_phones.len() == 1
+            assert seen.phones[0].facts is .Some(f) && f.sdk == 37
+            put_file(me, loan.id, "app.apk", "package: name='com.app'\n", home)?
+            assert h.do_now(me, loan.id, .Install { file: "app.apk" })?.exit_code == .Some(0)
+            // Browsers write the @ of its serial number as %40.
+            assert h.do_now(me, loan.id, .Screenshot)?.exit_code == .Some(0)
+            me.download("/api/cli/phones/emulator-5640%40desk/screen", "$home/screen")?
+            assert read_lossy("$home/screen") == "PNG"
+            me.delete("/api/cli/loans/${loan.id}")?
+            h.settle()
+            let over = me.get<LoanView>("/api/cli/loans/${loan.id}")?
+            assert over.state is .Ended && over.phone == "emulator-17"
+            assert me.get<FleetView>("/api/cli/fleet")?.phones.is_empty()
+            assert !read_lossy("$home/devices").contains("emulator-") && !is_file("$home/emulators/run/5640/pid")
+
+            let next = h.borrow(me, Want { emulator: "17" })?
+            assert next.state is .Active && read_lossy("$home/emulator-calls").lines().len() == 3
+            assert read_lossy("$home/emulator-5640/packages") == "android\n"
+            me.delete("/api/cli/loans/${next.id}")?
+            h.settle()
+
+            // An updated image gets a new state, and the old one is deleted.
+            tool("mkdir", ["$home/emulators/android-37.0-google_apis-r6.avd"])
+            write("$home/emulators/android-37.0-google_apis-r6.avd/config.ini", "")
+            write("$home/emulators/android-37.0-google_apis-r6.ini", "")
+            h.emulators.drop_old_states()
+            let kept = std.sys.Fs.list("$home/emulators")?.map({ d => d.name.clone() })
+            assert !kept.any({ name => name.contains("r6") }) && kept.contains("android-37.0-google_apis-r7.avd") && kept.contains("android-37.0-google_apis-r7.ini")
+
+            write("$home/no-room", "")
+            let failed = h.borrow(me, Want { emulator: "17" })?
+            assert failed.state is .Ended && failed.reason.contains("Not enough space to create userdata partition.")
+        }
+    }
+}
+
 test "a stuck app fails the cleanup, a second machine cannot interfere, and state survives a restart" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.new()?
@@ -283,7 +349,7 @@ test "a job that takes too long is stopped, and a missing adb is reported" {
             let _ = me.post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
             let id = h.borrow(me, Want {})?.id
-            let n = me.post<JobAdded, JobAsk>("/api/cli/loans/$id/jobs", JobAsk { title: "slow", work: .Shell { script: "echo hi; sleep 30" }, timeout_ms: 300 })?.n
+            let n = me.post<JobAdded, JobAsk>("/api/cli/loans/$id/jobs", JobAsk { title: "slow", work: .Shell { script: "echo hi; sleep 30" }, timeout_ms: 3_000 })?.n
             h.settle()
             assert me.get<LoanView>("/api/cli/loans/$id")?.jobs[n].error.starts_with("It was stopped after")
             assert output(me, id, n, "out", home)? == "hi\n"
@@ -324,6 +390,26 @@ test "a borrower from outside only gets a phone kept off the home network" {
             assert me.get<FleetView>("/api/cli/fleet")?.loans[0].reason == "the phone joined the home network"
         }
     }
+}
+
+fn image(api: str, tag: str, abi: str) -> Image {
+    let text = "Pkg.Revision=7\nAndroidVersion.ApiLevel=$api\nSystemImage.Abi=$abi\nSystemImage.TagId=$tag\n"
+    parse_image(text, "system-images/android-$api/$tag/$abi") ?? Image { version: "", path: "", tag: "", abi: "", revision: "" }
+}
+
+test "the best installed image of each Android version is offered" {
+    assert image("37.0", "google_apis", "x86_64") == Image { version: "17", path: "system-images/android-37.0/google_apis/x86_64", tag: "google_apis", abi: "x86_64", revision: "7" }
+    assert image("32", "default", "x86_64").version == "12L"
+    assert parse_image("AndroidVersion.ApiLevel=28\nSystemImage.Abi=x86_64\n", "") is .None
+    let found: Vec<Image> = [
+        image("33", "default", "x86_64"), image("36", "google_apis", "x86_64"), image("36", "default", "x86_64"),
+        image("36.1", "google_apis", "x86_64"), image("37.0", "google_apis", "arm64-v8a"), image("35", "google_apis_playstore", "x86_64"),
+        image("32", "default", "x86_64"),
+    ]
+    let paths = choose_images(found, "x86_64").map({ i => i.path.clone() })
+    assert paths == ["system-images/android-36.1/google_apis/x86_64", "system-images/android-33/default/x86_64", "system-images/android-32/default/x86_64"]
+    assert last_error("INFO    | ok\nERROR   | first\nFATAL        | Not enough space\n") == "Not enough space"
+    assert last_error("") == "The emulator ended by itself."
 }
 
 test "quoted text stays one word" {

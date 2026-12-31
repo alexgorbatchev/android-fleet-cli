@@ -129,12 +129,29 @@ fn offer(say: Say) -> u8
     let h = Host {
         bench, server: Server { url: saved.url.clone(), token: saved.token.clone() }, adb: tools.adb.clone(),
         aapt2: if tools.aapt2.len() > 0 { tools.aapt2.clone() } else { "aapt2" }, dir, home: home_addresses(),
+        emulators: find_emulators(say, tools.sdk, "$cache/android-fleet/emulators")?,
     }
     say.note("Offering phones to ${saved.url} as ${saved.name}.")
     // The system stops this program by ending the process, so nothing ever sets this.
     let stop = std.sync.Atomic.new(false)
     h.serve(say, stop)
     0
+}
+
+/// The emulators this machine was told to offer. When it cannot run them, it says why and goes on
+/// offering its phones.
+fn find_emulators(say: Say, sdk: str, dir: str) -> Emulators needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let slots = load_emulators()?
+    if slots == 0 { return Emulators {} }
+    let images = find_images(sdk)
+    let trouble = emulator_trouble(sdk, images)
+    if trouble.len() > 0 {
+        say.note("No emulators are offered: $trouble.")
+        return Emulators {}
+    }
+    let emulators = Emulators { sdk: sdk.clone(), dir: dir.clone(), slots, images }
+    emulators.drop_old_states()
+    emulators
 }
 
 /// Works and reports until `stop` is set.
@@ -162,7 +179,7 @@ fn Host.crew(h: Host, n: u64, stop: std.sync.Atomic<bool>)
 }
 
 /// Reports to the server until `stop` is set, faster while a phone is on loan. Trouble is mentioned once.
-fn Host.keep_in_touch(h: Host, say: Say, stop: std.sync.Atomic<bool>) needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+fn Host.keep_in_touch(h: Host, say: Say, stop: std.sync.Atomic<bool>) needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let trouble: str = ""
     while !stop.load(.Acquire) {
         let now_trouble: str = ""

@@ -12,6 +12,13 @@ pub struct Saved {
 
 const LOGIN_FILE: str = "credentials.json"
 const HOST_FILE: str = "host.json"
+const EMULATORS_FILE: str = "emulators.json"
+
+/// How many emulators this machine runs at once, as `host setup` was told.
+@derive(Eq, std.Json)
+struct EmulatorChoice {
+    slots: u64
+}
 
 fn config_dir() -> str needs { std.sys.Env } fails { Stop } {
     if std.sys.Env.var_non_empty("ANDROID_FLEET_CONFIG_DIR") is .Some(dir) { return dir }
@@ -31,14 +38,27 @@ fn load_saved(file: str) -> Option<Saved> needs { std.sys.Env, std.sys.Fs } fail
     .Some(std.json.decode<Saved>(text) catch { _ => fail Stop { code: MISUSED, message: "$path is damaged. Delete it and sign in again." } })
 }
 
-/// The directory is readable by its owner alone, because the file holds a secret.
+fn load_emulators() -> u64 needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let path = "${config_dir()?}/$EMULATORS_FILE"
+    if !is_file(path) { return 0 }
+    let choice = std.json.decode<EmulatorChoice>(read_lossy(path)) catch {
+        _ => fail Stop { code: MISUSED, message: "$path is damaged. Run `android-fleet host setup --emulators <count>` again." }
+    }
+    choice.slots
+}
+
 fn save(file: str, saved: Saved) needs { std.sys.Env, std.sys.Fs } fails { Stop, std.sys.IoError } {
+    save_text(file, std.json.encode<Saved>(saved))?
+}
+
+/// The directory is readable by its owner alone, because it holds secrets.
+fn save_text(file: str, text: str) needs { std.sys.Env, std.sys.Fs } fails { Stop, std.sys.IoError } {
     let dir = config_dir()?
     if !std.sys.Fs.exists(dir)? {
         std.sys.Fs.make_dir_all(std.path.parent(dir) catch { _ => "/" })?
         std.sys.Fs.create_dir_mode(dir, 0o700)?
     }
-    std.sys.Fs.write_atomic("$dir/$file", std.bytes.of_str(std.json.encode<Saved>(saved)))?
+    std.sys.Fs.write_atomic("$dir/$file", std.bytes.of_str(text))?
 }
 
 fn forget(file: str) needs { std.sys.Env, std.sys.Fs } fails { Stop, std.sys.IoError } {

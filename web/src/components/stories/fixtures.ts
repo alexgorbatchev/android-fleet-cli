@@ -37,6 +37,7 @@ export function factory_phone(change: Partial<IPhone> = {}): IPhone {
     loan: "",
     shot_at: NOW - 5 * MINUTE,
     seen_at: 0,
+    emulator: "",
     ...change,
   };
 }
@@ -103,7 +104,7 @@ export function factory_fleet(change: Partial<IFleet> = {}): IFleet {
       factory_phone({ status: "On loan", tone: "busy", loan: "loan-1" }),
       factory_phone({ serial: "E5F6", name: "pixel-9", shot_at: 0 }),
     ],
-    machines: [{ name: "workshop", online: true, version: "0.1.0", seen_at: 0, error: "" }],
+    machines: [{ name: "workshop", online: true, version: "0.1.0", seen_at: 0, error: "", emulators: "" }],
     new_phones: [],
     loans: [
       factory_loan(),

@@ -57,7 +57,7 @@ fn Server.wait_for_phone(s: Server, say: Say, id: str) -> LoanView
             .Ended | .Cleaning => fail Stop { code: NO_PHONE, message: "The loan ended: ${l.reason}." },
             .Waiting => if l.place != said {
                 said = l.place
-                say.note("Waiting for a phone; number ${l.place} in line.")
+                say.note("Waiting for ${l.wants}; number ${l.place} in line.")
             },
             .Preparing => {},
         }

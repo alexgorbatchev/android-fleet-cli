@@ -1,7 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDemoState, DEMO_ATTACHED, DEMO_OUTPUT, DEMO_RUNNING } from "./createDemoState";
+import {
+  createDemoState,
+  DEMO_ATTACHED,
+  DEMO_EMULATORS,
+  DEMO_EMULATORS_UP,
+  DEMO_OUTPUT,
+  DEMO_RUNNING,
+} from "./createDemoState";
 import { drawScreens } from "./drawScreens";
 
 interface IDemo {
@@ -35,7 +42,13 @@ export async function startDemo(program: string, port: number): Promise<IDemo> {
     await fetch(`http://127.0.0.1:${apiPort}/api/cli/host/sync`, {
       method: "POST",
       headers: { authorization: `Bearer ${HOST_TOKEN}`, "content-type": "application/json" },
-      body: JSON.stringify({ version: "0.1.0", attached: DEMO_ATTACHED, running: DEMO_RUNNING }),
+      body: JSON.stringify({
+        version: "0.1.0",
+        attached: DEMO_ATTACHED,
+        running: DEMO_RUNNING,
+        emulators: DEMO_EMULATORS,
+        emulators_up: DEMO_EMULATORS_UP,
+      }),
     }).catch(() => undefined);
   };
   const reports = setInterval(() => void report(), 1_000);

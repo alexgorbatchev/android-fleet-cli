@@ -74,7 +74,24 @@ device=$(curl -fsS -d '{"name":"desk","host":true}' "http://127.0.0.1:$api/api/c
 approve
 token=$(curl -fsS -d "{\"device\":\"$device\"}" "http://127.0.0.1:$api/api/cli/sign-in/check" | sed 's/.*"token":"\([^"]*\)".*/\1/')
 printf '{"url":"http://127.0.0.1:%s","token":"%s","name":"desk"}' "$api" "$token" >"$work/config/host.json"
-"$program" host run >"$work/host.log" 2>&1 &
+# It offers emulators too, from a pretend SDK. The other system name spares this computer's
+# virtualization from being needed.
+export ANDROID_HOME=$work/sdk
+mkdir -p "$work/bin" "$work/sdk/emulator" "$work/sdk/platform-tools"
+ln -s "$here/fake-emulator" "$work/sdk/emulator/emulator"
+ln -s "$here/fake-adb" "$work/sdk/platform-tools/adb"
+for abi in x86_64 arm64-v8a; do
+    mkdir -p "$work/sdk/system-images/android-37.0/google_apis/$abi"
+    printf 'Pkg.Revision=7\nAndroidVersion.ApiLevel=37.0\nSystemImage.Abi=%s\nSystemImage.TagId=google_apis\n' $abi >"$work/sdk/system-images/android-37.0/google_apis/$abi/source.properties"
+done
+printf '#!/bin/sh\nif [ "$1" = -m ]; then exec %s -m; fi\necho Pretend\n' "$(command -v uname)" >"$work/bin/uname"
+chmod +x "$work/bin/uname"
+printf '{"slots":2}' >"$work/config/emulators.json"
+# With its state saved already, no time is spent on letting a first start settle.
+state=$work/cache/android-fleet/emulators/android-37.0-google_apis-r7
+mkdir -p "$state.avd"
+touch "$state.ini" "$state.avd/saved"
+PATH=$work/bin:$PATH "$program" host run >"$work/host.log" 2>&1 &
 pids+=($!)
 
 listed() { "$program" phone list | grep -q "$1"; }
@@ -101,6 +118,14 @@ code=0; "$program" run "$work/app.apk" --phone seven -- 'echo hello; exit 4' >"$
 [ $code = 1 ] && grep -q '^hello$' "$work/run3.log" && grep -q 'FAIL: seven: the command ended with status 4' "$work/run3.log" || fail "a failing command: $code"
 code=0; "$program" run "$work/app.apk" --feature lidar >"$work/run4.log" 2>&1 || code=$?
 [ $code = 3 ] && grep -q 'has no lidar' "$work/run4.log" || fail "an impossible request: $code $(cat "$work/run4.log")"
+
+listed 'Emulators on desk: up to 2 at once, Android 17' || fail "the emulators are not listed"
+"$program" run "$work/app.apk" --emulator 17 --phones 2 --for 0s --out "$work/emulated" >"$work/run5.log" 2>&1 || fail "run on emulators: $(cat "$work/run5.log")"
+[ "$(grep -c '^OK: emulator-17.*: the app stayed open' "$work/run5.log")" = 2 ] || fail "both emulators should pass: $(cat "$work/run5.log")"
+[ "$(find "$work/emulated" -name logcat.txt | wc -l)" -eq 2 ] || fail "each emulator should have its own results"
+grep -q 'does not replace a check on a real phone' "$work/run5.log" || fail "the note about real phones"
+code=0; "$program" run "$work/app.apk" --emulator 9 >"$work/run6.log" 2>&1 || code=$?
+[ $code = 3 ] && grep -q 'only 17' "$work/run6.log" || fail "an unknown emulator: $code $(cat "$work/run6.log")"
 
 loan=$("$program" loan create --phone seven 2>/dev/null | cut -f1)
 "$program" loan install "$loan" "$work/app.apk" | grep -q 'OK: Installed com.app' || fail "loan install"

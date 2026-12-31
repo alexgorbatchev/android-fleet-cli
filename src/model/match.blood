@@ -31,6 +31,9 @@ pub fn feature_matches(feature: str, asked: str) -> bool {
 /// The first requirement in `want` that `phone` does not meet, in words, or `None` when it meets
 /// them all. A phone that was never read meets only a request for its own name.
 pub fn Phone.mismatch(phone: Phone, want: Want) -> Option<str> {
+    // An emulator is made for the loan that asked for it, so no request ever chooses one.
+    if phone.emulator.len() > 0 { return .Some("is an emulator") }
+    if want.emulator.len() > 0 { return .Some("is a real phone") }
     if want.phone.len() > 0 && want.phone != phone.name && want.phone != phone.serial {
         return .Some("is not named ${want.phone}")
     }

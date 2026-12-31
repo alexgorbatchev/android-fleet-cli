@@ -11,6 +11,10 @@ const SCREENS = {
       <p style="padding-top:120px;font-size:64px;font-weight:300">10:42</p><p>Tuesday, 30 December</p></main>`,
   DEMO8: `<main style="background:#12231f;color:#d8efe6;text-align:center">
       <p style="padding-top:120px;font-size:64px;font-weight:300">10:39</p><p>Tuesday, 30 December</p></main>`,
+  // The server keeps `emulator-5640@workshop` under this name.
+  "emulator-5640_workshop": `<main style="background:linear-gradient(200deg,#0f766e,#164e63);color:#fff">
+      <p style="padding:96px 24px 0;font-size:40px;font-weight:300">Tue 30</p>
+      <p style="position:absolute;top:220px;left:20px;right:20px;background:#ffffff26;border-radius:24px;padding:18px">Rain until noon<br>7 °C</p></main>`,
   DEMO6: `<main style="background:#2b2b31;color:#c9c9d4;text-align:center">
       <p style="padding-top:120px;font-size:64px;font-weight:300">08:15</p><p>Monday, 29 December</p></main>`,
 };

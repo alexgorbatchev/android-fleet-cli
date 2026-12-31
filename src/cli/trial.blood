@@ -151,7 +151,9 @@ fn Trial.start_over(mut t: Trial, say: Say, why: str) needs { std.sys.Env, std.s
 fn Plan.finish_step(p: Plan, mut t: Trial, s: Server, step: Step, job: Job)
     needs { http.Call, std.sys.Clock, std.sys.Fs } fails { Refused, Unreachable, std.sys.IoError } {
     let good = job.exit_code == .Some(0)
-    let dir = "${p.out}/${file_name(t.phone)}"
+    // The next emulator may get the name of one that is gone, so theirs carries the loan as well.
+    let own = if p.ask.want.emulator.len() > 0 { "${t.phone}-${t.id}" } else { t.phone.clone() }
+    let dir = "${p.out}/${file_name(own)}"
     let results = "/api/cli/loans/${t.id}/jobs/${job.n}"
     match step {
         .InstallApp | .InstallTests => {
@@ -250,6 +252,13 @@ fn Say.result(s: Say, mark: str, name: str, text: str, files: Vec<str>) needs { 
 /// The trials for `count` phones: one that takes any phone, or one each for the phones that fit.
 fn trials_for(count: str, want: Want, fleet: FleetView) -> Vec<Trial> fails { Stop } {
     if count == "1" { return [Trial {}] }
+    let trials: Vec<Trial> = []
+    if want.emulator.len() > 0 {
+        let n = std.num.parse_u64(count) catch { _ => 0 }
+        if n == 0 || n > EMULATORS_MAX { fail Stop { code: MISUSED, message: "With --emulator, --phones takes a number from 1 to $EMULATORS_MAX, not $count." } }
+        for _ in 0..n { trials.push(Trial {}) }
+        return trials
+    }
     let fit: Vec<str> = []
     // Free phones first, so results start coming in early.
     for ready in [true, false] {
@@ -264,11 +273,10 @@ fn trials_for(count: str, want: Want, fleet: FleetView) -> Vec<Trial> fails { St
     if n == 0 || n > fit.len() {
         fail Stop { code: NO_PHONE, message: if fit.is_empty() { "No phone that can be lent fits ${want.words()}." } else { "Only ${fit.len()} phones fit ${want.words()}, not $n." } }
     }
-    let trials: Vec<Trial> = []
     for i in 0..n { trials.push(Trial { serial: fit[i].clone() }) }
     trials
 }
 
 fn PhoneView.as_phone(v: PhoneView) -> Phone {
-    Phone { serial: v.serial.clone(), name: v.name.clone(), facts: v.facts.clone(), isolated: v.isolated, added_at: 0 }
+    Phone { serial: v.serial.clone(), name: v.name.clone(), facts: v.facts.clone(), isolated: v.isolated, emulator: v.emulator.clone(), added_at: 0 }
 }

@@ -61,6 +61,17 @@ pub struct Phone {
     pub used_at: u64 = 0
     /// When the stored picture of its screen was taken; 0 when there is none.
     pub shot_at: u64 = 0
+    /// The Android version of an emulator, which exists for one loan only; empty for a real phone.
+    pub emulator: str = ""
+}
+
+/// The emulators a machine can run.
+@derive(Eq, Show, std.Json)
+pub struct Offer {
+    /// How many at once.
+    pub slots: u64 = 0
+    /// Android versions, newest first.
+    pub versions: Vec<str> = []
 }
 
 /// What a borrower asks for. Empty text, zero and an empty list ask for nothing.
@@ -75,6 +86,8 @@ pub struct Want {
     pub features: Vec<str> = []
     /// Only a phone kept off the home network. The server sets this for borrowers from outside.
     pub isolated: bool = false
+    /// An emulator with this Android version instead of a phone.
+    pub emulator: str = ""
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -190,6 +203,7 @@ pub struct Machine {
     pub seen_at: u64 = 0
     /// Why its last look at the USB bus failed; empty when it worked.
     pub error: str = ""
+    pub emulators: Offer = Offer {}
 }
 
 @derive(Eq, Show, std.Json)
@@ -209,6 +223,8 @@ pub struct Loan {
     pub state: LoanState = .Waiting
     /// Serial of the phone it holds; empty while waiting.
     pub phone: str = ""
+    /// What an emulator it held was called, because that is gone once the loan ends.
+    pub emulator_name: str = ""
     pub created_at: u64
     pub granted_at: u64 = 0
     pub renewed_at: u64

@@ -83,7 +83,7 @@ export const entries: readonly IEntry[] = [
     code: "P01",
     name: "Phone card",
     description:
-      "One phone with its last picture, state, model, battery and computer. Every phone in the fleet has one.",
+      "One phone with its last picture, state, model, battery and computer. Every phone in the fleet has one, and so does an emulator while it is on loan.",
     adjustments: [
       ["Order", "In the order they were added now; phones in use or in trouble could come first."],
       ["Width", "Several beside each other on a wide window; each could take a full row."],
@@ -120,7 +120,8 @@ export const entries: readonly IEntry[] = [
   {
     code: "P05",
     name: "Phone actions",
-    description: "The menu on each phone card for its details, a new picture, its name, pausing and removing.",
+    description:
+      "The menu on each phone card for its details, a new picture, its name, pausing and removing. For an emulator it only has details and a new picture.",
     adjustments: [["Reach", "All in the menu now; pausing could be a button on the card."]],
     keywords: "menu dots more pause resume rename remove details",
   },
@@ -218,7 +219,8 @@ export const entries: readonly IEntry[] = [
   {
     code: "A01",
     name: "Machine with phones",
-    description: "A computer that offers its phones to the fleet, with its version and whether it is connected.",
+    description:
+      "A computer that offers its phones to the fleet, with its version, whether it is connected and which emulators it can run.",
     adjustments: [["Phones", "Not listed now; it could name the phones plugged into it."]],
     keywords: "host computer usb server connected",
   },

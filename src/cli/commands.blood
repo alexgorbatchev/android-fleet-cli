@@ -71,6 +71,7 @@ fn list_phones(say: Say, f: FleetView, features: bool) needs { std.sys.Env, std.
         say.line("Not in the fleet: ${n.serial} (${or_dash(n.model)}) on ${n.machine}. Add it with `android-fleet phone add ${n.serial} <name>`.")?
     }
     for m in f.machines {
+        if m.emulators.len() > 0 { say.line("Emulators on ${m.name}: ${m.emulators}.")? }
         if m.error.len() > 0 { say.line("${m.name} cannot see its phones: ${m.error}")? }
         if !m.online { say.line("${m.name} was last heard of ${ago(m.seen_at, f.now)}.")? }
     }
@@ -185,7 +186,7 @@ fn create_loan(say: Say, s: Server, o: CreateLoan) -> u8
     needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
     let want = Want {
         phone: given(o.phone), model: given(o.model), android: given(o.android), min_sdk: o.min_sdk ?? 0,
-        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(),
+        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(), emulator: given(o.emulator),
     }
     let loan = s.post<LoanView, LoanAsk>("/api/cli/loans", loan_ask(want, given(o.owner), given(o.task), o.limit, o.why, SILENT_MAX_MS)?)?
     if !o.no_wait { loan = s.wait_for_phone(say, loan.id)? }
@@ -248,7 +249,7 @@ fn do_run(say: Say, s: Server, o: RunOptions) -> u8
     }
     let want = Want {
         phone: given(o.phone), model: given(o.model), android: given(o.android), min_sdk: o.min_sdk ?? 0,
-        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(),
+        abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(), emulator: given(o.emulator),
     }
     let task = if o.task is .Some(t) { t.clone() } else { "Test ${base_name(o.apk)}" }
     let temp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
@@ -261,5 +262,7 @@ fn do_run(say: Say, s: Server, o: RunOptions) -> u8
     }
     let fleet = s.get<FleetView>("/api/cli/fleet")?
     let trials = trials_for(o.count, want, fleet)?
-    plan.run(mut trials, s, say)?
+    let status = plan.run(mut trials, s, say)?
+    if o.emulator is .Some(_) { say.note("This was an emulator. It does not replace a check on a real phone.") }
+    status
 }

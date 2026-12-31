@@ -11,7 +11,13 @@ export const DEMO_ATTACHED = [
   { serial: "DEMONEW", link: "unauthorized", model: "", usb: "1-4" },
 ];
 
-export const DEMO_RUNNING = [{ loan: "demo-run", n: 3 }];
+export const DEMO_RUNNING = [
+  { loan: "demo-run", n: 3 },
+  { loan: "demo-emulated", n: 1 },
+];
+
+export const DEMO_EMULATORS = { slots: 2, versions: ["17", "16"] };
+export const DEMO_EMULATORS_UP = ["emulator-5640"];
 
 export const DEMO_OUTPUT = `INSTRUMENTATION_STATUS: class=com.example.maps.MapScreenTest
 INSTRUMENTATION_STATUS: test=opensAtHome
@@ -46,7 +52,7 @@ export function createDemoState(now: number, hostHash: string): object {
     });
   return {
     fleet: {
-      machines: [{ name: "workshop", version: "0.1.0", seen_at: now }],
+      machines: [{ name: "workshop", version: "0.1.0", seen_at: now, emulators: DEMO_EMULATORS }],
       phones: [
         createPhone(now, "DEMO7A", "pixel-7a", "Pixel 7a", "16", 36, "Mali-G710", { level: 84, temp: 312 }),
         createPhone(now, "DEMO9", "pixel-9", "Pixel 9", "16", 36, "Mali-G715", { level: 100, temp: 287 }),
@@ -58,6 +64,21 @@ export function createDemoState(now: number, hostHash: string): object {
           ...createPhone(now, "DEMO6", "pixel-6", "Pixel 6", "14", 34, "Mali-G78", { level: 62, temp: 268 }),
           link: "offline",
           seen_at: now - 26 * HOUR,
+        },
+        {
+          ...createPhone(
+            now,
+            "emulator-5640@workshop",
+            "emulator-17",
+            "sdk_gphone64_x86_64",
+            "17",
+            37,
+            "SwiftShader",
+            {},
+          ),
+          battery: null,
+          emulator: "17",
+          added_at: now - 3 * MINUTE,
         },
       ],
       loans: [
@@ -79,6 +100,18 @@ export function createDemoState(now: number, hostHash: string): object {
           granted_at: now - 12 * MINUTE,
           ask: { ms: 2 * HOUR, why: "The soak test needs the map to run for two hours.", state: "waiting" },
           jobs: createJobs(now),
+        }),
+        loan({
+          id: "demo-emulated",
+          owner: "claude",
+          task: "Try the widget on Android 17",
+          want: { emulator: "17" },
+          state: "active",
+          phone: "emulator-5640@workshop",
+          emulator_name: "emulator-17",
+          created_at: now - 3 * MINUTE,
+          granted_at: now - 2 * MINUTE,
+          jobs: createEmulatorJobs(now),
         }),
         loan({
           id: "demo-wait",
@@ -144,8 +177,8 @@ function createPhone(
   };
 }
 
-function createJobs(now: number): object[] {
-  const job = (n: number, title: string, work: DemoWork, started: number, ended: number): object => ({
+function createJob(now: number, n: number, title: string, work: DemoWork, started: number, ended: number): object {
+  return {
     n,
     title,
     work,
@@ -156,7 +189,24 @@ function createJobs(now: number): object[] {
     created_at: now - 12 * MINUTE,
     started_at: now - started,
     ended_at: now - ended,
-  });
+  };
+}
+
+function createEmulatorJobs(now: number): object[] {
+  return [
+    createJob(now, 0, "Start the emulator", "Prepare", 3 * MINUTE, 2 * MINUTE),
+    {
+      ...createJob(now, 1, "Open the widget", { Shell: { script: "am start" } }, MINUTE, 0),
+      state: "running",
+      exit_code: null,
+      ended_at: 0,
+    },
+  ];
+}
+
+function createJobs(now: number): object[] {
+  const job = (n: number, title: string, work: DemoWork, started: number, ended: number): object =>
+    createJob(now, n, title, work, started, ended);
   return [
     job(0, "Prepare the phone", "Prepare", 12 * MINUTE, 12 * MINUTE - 3_000),
     job(1, "Install maps-debug.apk", { Install: { file: "app.apk" } }, 11 * MINUTE, 11 * MINUTE - 9_000),

@@ -106,7 +106,7 @@ pub fn Broker.tick(b: Broker, now: u64) needs { std.sys.Fs, std.sys.Stdio } {
 pub fn Hub.tick(mut h: Hub, now: u64) {
     h.state.fleet.tick(now)
     for p in h.state.fleet.phones.clone() {
-        if p.link is .Online && now >= (h.health_at.lookup(p.serial) ?? 0) + HEALTH_EVERY_MS {
+        if p.link is .Online && p.emulator.is_empty() && now >= (h.health_at.lookup(p.serial) ?? 0) + HEALTH_EVERY_MS {
             h.health_at.insert(p.serial.clone(), now)
             h.ask(p.serial, .Health)
         }
@@ -138,6 +138,13 @@ pub fn Hub.see(mut h: Hub, machine: str, attached: Vec<Attached>, running: Optio
     for p in h.state.fleet.phones.clone() {
         if p.machine == machine && p.link is .Online && p.facts is .None { h.ask(p.serial, .Facts) }
     }
+}
+
+/// Takes in what `machine` says about emulators.
+pub fn Hub.see_emulators(mut h: Hub, machine: str, offer: Offer, up: Vec<str>, now: u64) {
+    // A machine knows its emulators by port; the fleet has to tell those of several machines apart.
+    let up = up.map({ serial => "$serial@$machine" })
+    for serial in h.state.fleet.see_emulators(machine, offer, up, now) { h.ask(serial, .Facts) }
 }
 
 /// Records what an errand found out.

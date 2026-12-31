@@ -35,7 +35,8 @@ Development requires the Blood version in `package.blood`, Clang 16 or newer, Bu
 - **Lint**: `blood-lint.json` allows deliberate fallbacks (`silent_catch`, `empty_catch_swallow`, `silent_try_discard`), and real sleeps in tests of real processes. Say in a comment why a fallback is right unless it is plain from the line.
 - **Owner's packages**: Pin `@alexgorbatchev/*`, `ts-unused` and `cli_command_kit` to full commit SHAs.
 - **Skill and README**: Update `skills/android-fleet/SKILL.md` (with `last_modified`) and `README.md` in the same change as any command, option, default, environment variable, exit status or output change.
-- **Tests**: Use `tests/fake-adb`. Never run a test against a phone, the user's `adb` server or their service manager.
+- **Emulators**: One exists only for the loan that asked for it. A request never gets an emulator unless it names one, and an emulator never counts as a phone that fits. Loans start read-only copies of the saved state, so nothing a borrower changes reaches the next one.
+- **Tests**: Use `tests/fake-adb` and `tests/fake-emulator`. Never run a test against a phone, a real emulator, the user's `adb` server or their service manager.
 - **Public repository**: Keep private host names, addresses, serial numbers and account details out of commits and tracked files.
 
 ## Releases

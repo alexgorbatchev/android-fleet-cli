@@ -2,7 +2,7 @@
 namespace fleet
 
 @derive(cli.Command)
-@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.1.5")
+@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.2.0")
 enum Command {
     /// Install an app on a borrowed phone, try it or run its tests, and hand the phone back clean.
     Run(RunOptions),
@@ -58,6 +58,8 @@ struct RunOptions {
     gpu: Option<str>,
     @cli.Command(value_name: "FEATURE", help: "Only a phone with this feature, such as nfc or vulkan; repeatable")
     feature: Vec<str>,
+    @cli.Command(value_name: "VERSION", help: "A fresh emulator with this Android version instead of a phone")
+    emulator: Option<str>,
     @cli.Command(long: "as", value_name: "NAME", help: "Name shown in the list of loans")
     owner: Option<str>,
     @cli.Command(value_name: "TEXT", help: "What the phone is for, shown in the list of loans")
@@ -168,6 +170,8 @@ struct CreateLoan {
     gpu: Option<str>,
     @cli.Command(value_name: "FEATURE", help: "Only a phone with this feature, such as nfc or vulkan; repeatable")
     feature: Vec<str>,
+    @cli.Command(value_name: "VERSION", help: "A fresh emulator with this Android version instead of a phone")
+    emulator: Option<str>,
     @cli.Command(value_name: "TIME", help: "Ask the owner to lend the phone for longer than 30 minutes")
     limit: Option<str>,
     @cli.Command(value_name: "TEXT", help: "Why it is needed for longer; required with --limit")
@@ -270,6 +274,8 @@ struct SetupHost {
     server: Option<str>,
     @cli.Command(value_name: "NAME", help: "Name shown for this machine; defaults to its host name")
     name: Option<str>,
+    @cli.Command(value_name: "COUNT", help: "Also run up to this many emulators at once; 0 stops offering them")
+    emulators: Option<u64>,
     @cli.Command(help: "Show what would change without changing anything")
     dry_run: bool,
 }

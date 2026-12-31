@@ -24,11 +24,21 @@ export const Populated: Story = {
         factory_access({ id: "a2", name: "cloud", outside: true }),
         factory_access({ id: "a3", name: "sandbox", outside: true, key: true }),
       ],
+      machines: [
+        {
+          name: "workshop",
+          online: true,
+          version: "0.1.0",
+          seen_at: 0,
+          error: "",
+          emulators: "up to 2 at once, Android 17, 16",
+        },
+      ],
     }),
   },
   play: async ({ canvas, userEvent }) => {
     const machines = canvas.getByRole("region", { name: "Machines with phones" });
-    await expect(machines).toHaveTextContent("Connected, version 0.1.0");
+    await expect(machines).toHaveTextContent("Connected, version 0.1.0. Emulators: up to 2 at once, Android 17, 16");
     await expect(machines).toHaveTextContent("Not connected. Never used");
     const borrowers = canvas.getByRole("region", { name: "Borrowers" });
     await expect(borrowers).toHaveTextContent("Your machine, every phone");

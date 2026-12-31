@@ -41,6 +41,13 @@ install)
     echo "Performing Streamed Install"
     echo Success
     ;;
+emu)
+    if [ "$2" = kill ]; then
+        grep -v "^$serial " "$home/devices" >"$home/devices.new"
+        mv "$home/devices.new" "$home/devices"
+    fi
+    echo OK
+    ;;
 exec-out)
     cat "$phone/screen.png"
     ;;
@@ -60,7 +67,7 @@ shell)
     printf '%s\n' "$1" | sed "s#$phone_dir#$phone/tmp#g" >"$phone/script.$$"
     cat - "$phone/script.$$" >"$phone/run.$$" <<'E'
 ping() { [ ! -e "$phone/offline" ] && { [ "$3" = 1.1.1.1 ] || [ -e "$phone/on_home_network" ]; }; }
-getprop() { cat "$phone/facts"; }
+getprop() { if [ "$1" = sys.boot_completed ]; then echo 1; else cat "$phone/facts"; fi; }
 head() { [ "$2" = /proc/meminfo ] || command head "$@"; }
 dumpsys() { :; }
 settings() { :; }

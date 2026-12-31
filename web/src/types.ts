@@ -28,6 +28,8 @@ export interface IPhone {
   loan: string;
   shot_at: number;
   seen_at: number;
+  /** Its Android version when it is an emulator, which lasts for one loan; empty for a real phone. */
+  emulator: string;
 }
 
 interface IFacts {
@@ -89,6 +91,8 @@ export interface IMachine {
   version: string;
   seen_at: number;
   error: string;
+  /** The emulators it can run, in words; empty when it runs none. */
+  emulators: string;
 }
 
 export interface IAccess {

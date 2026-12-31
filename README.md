@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-dark.png">
-  <img alt="The fleet's page: requests waiting for an answer, and four phones with their screens and states" src="docs/images/phones-light.png">
+  <img alt="The fleet's page: requests waiting for an answer, and four phones and an emulator with their screens and states" src="docs/images/phones-light.png">
 </picture>
 
 # What It Does
@@ -10,6 +10,7 @@
 - **Lends by need**: ask for a name, a model, an Android version, a processor type, a graphics chip or a feature such as `nfc`, and get a phone that has it.
 - **Keeps a line**: when every phone that fits is busy, the borrower waits its turn. A request that no phone can meet is refused at once, with the reason for each phone.
 - **Tests in one command**: `android-fleet run` installs an app, opens it or runs its instrumentation tests on one phone or on all that fit, and saves screenshots, logs and test output.
+- **Makes emulators on request**: `--emulator 17` starts a new Android 17 emulator for one borrower and deletes it afterwards. A borrower gets one only when it asks for one.
 - **Returns phones clean**: apps and files a borrower added are removed, and common display settings are reset. Apps that were already on the phone stay, and a borrower cannot replace them.
 - **Shows what is going on**: a page lists phones, loans, and everything each loan did, and is where you approve sign-ins and longer loans.
 
@@ -27,7 +28,9 @@
 - A loan lasts up to 30 minutes. A borrower can ask for up to 24 hours with a reason, and keeps the normal limit until you agree.
 - A phone comes back by itself when its borrower goes silent: after about a minute during `android-fleet run`, and after 15 minutes for a loan made with `loan create`.
 - Phones are lent with a battery of at least 15% and at most 43 °C.
-- Only phones on a USB cable are offered. Phones connected over Wi-Fi and emulators are left alone.
+- Only phones on a USB cable are offered. Phones connected over Wi-Fi and emulators that you started yourself are left alone.
+- A machine runs emulators only when you set it up with `--emulators`, and never more at once than you allow. The first loan of an Android version starts it from nothing and saves its state, which takes minutes. Later loans start from a copy of that state, and nothing they change is kept.
+- An emulator's graphics are drawn by the processor. Apps look right but animate slowly, so measure speed on a real phone.
 - Cloud agents and access keys only get phones that are online but cannot reach your home network. The service checks this from the phone itself, and takes a phone back when that changes.
 - A phone that could not be cleaned is not lent again until you resume it or plug it in again.
 - The server keeps the results of the last 200 loans in its data directory and deletes older ones.
@@ -48,6 +51,7 @@ The server is also published as the container image `ghcr.io/alexgorbatchev/andr
 # Setup
 
 - [Android SDK platform tools and build tools](https://developer.android.com/tools) - Required on machines with phones, for `adb` and `aapt2`. They are found through `ANDROID_HOME` and in the usual places; set `ANDROID_FLEET_ADB` and `ANDROID_FLEET_AAPT2` for others. Borrowers need neither.
+- [Android emulator and system images](https://developer.android.com/studio/run/emulator-commandline) - Optional, for machines that run emulators. Install them with `sdkmanager emulator 'system-images;android-36;google_apis;x86_64'`, or `arm64-v8a` on an ARM machine. The `google_apis` images for x86-64 also run apps built only for ARM.
 - **A sign-in proxy** - Required in front of the server's page. It must set the `X-Forwarded-User` header on each request it lets through. The page refuses requests without it.
 
 Run the server where every machine can reach it:
@@ -64,7 +68,7 @@ Then, on each machine with phones:
 android-fleet host setup --server https://fleet.example.com
 ```
 
-It allows USB access on Linux, asks for your approval on the page, and installs a background service. It is safe to repeat, and `--dry-run` shows what it would change.
+It allows USB access on Linux, asks for your approval on the page, and installs a background service. It is safe to repeat, and `--dry-run` shows what it would change. Add `--emulators 2` to run up to two emulators at once as well. Each uses 4 processor cores and 4 GB of memory.
 
 # Quick Start
 
@@ -74,6 +78,9 @@ android-fleet login https://fleet.example.com
 
 # Try an app on any phone with NFC
 android-fleet run app.apk --feature nfc
+
+# Try it on a new Android 17 emulator
+android-fleet run app.apk --emulator 17
 
 # Run its instrumentation tests on every phone
 android-fleet run app.apk --test-apk app-tests.apk --phones all
@@ -121,6 +128,7 @@ Every command prints its options with `--help`.
 | `--abi <abi>` | | | Only a phone that runs this processor type; repeatable |
 | `--gpu <text>` | | | Only a phone whose graphics chip contains this |
 | `--feature <feature>` | | | Only a phone with this feature; repeatable |
+| `--emulator <version>` | | | A fresh emulator with this Android version instead of a phone; not together with the options above |
 | `--limit <time>` | | `30m` | Ask the owner for a longer loan |
 | `--why <text>` | | | Why it is needed for longer; required with `--limit` |
 | `--as <name>` | | | Name shown in the list of loans |
@@ -154,6 +162,7 @@ Every command prints its options with `--help`.
 | :--- | :--- | :--- | :--- |
 | `--server <address>` | | the one this machine is signed in to | Server to offer phones to |
 | `--name <name>` | | the host name | Name shown for this machine |
+| `--emulators <count>` | | unchanged | Also run up to this many emulators at once; `0` stops offering them |
 | `--dry-run` | | `false` | Show what would change without changing anything |
 
 `android-fleet login [address]`

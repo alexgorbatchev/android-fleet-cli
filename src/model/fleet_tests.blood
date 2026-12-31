@@ -369,3 +369,84 @@ test "only recent history is kept" {
     assert f.loans.len() == HISTORY + 1
     assert f.loan_at("l4") is .None && f.loan_at("l5").is_some() && f.loan_at("live").is_some()
 }
+
+/// `box` runs up to two emulators.
+fn with_emulators() -> Fleet fails { Refused } {
+    let f = two_phones()?
+    assert f.see_emulators("box", Offer { slots: 2, versions: ["17", "16"] }, [], 3).is_empty()
+    f
+}
+
+fn ask_emulator(mut f: Fleet, id: str, now: u64) fails { Refused } {
+    f.request(id, "me", "", Want { emulator: "17" }, 1_000_000, .None, now)?
+}
+
+test "an emulator is made for one loan and gone after it" {
+    let f = with_emulators()?
+    ask_emulator(mut f, "a", 10)?
+    let serial = "emulator-5640@box"
+    assert loan(f, "a").state is .Preparing && loan(f, "a").phone == serial && loan(f, "a").emulator_name == "emulator-17"
+    let .Some(start) = f.take("box", 11) else { fail refused(500, "none", "") }
+    assert start.work is .Prepare && start.emulator == "17" && start.serial == serial
+    // Starting takes longer than a phone may be away.
+    assert f.see("box", [online("S1"), online("S2")], [JobRef { loan: "a", n: 0 }], 100_000).is_empty()
+    assert f.see_emulators("box", Offer { slots: 2, versions: ["17"] }, [], 100_000).is_empty()
+    f.tick(100_001)
+    assert loan(f, "a").state is .Preparing
+    f.finish("a", start.n, "box", Outcome { exit_code: .Some(0), apps: .Some([]) }, 100_002)
+    assert loan(f, "a").state is .Active
+    assert f.see_emulators("box", Offer { slots: 2, versions: ["17"] }, [serial.clone()], 100_003) == [serial]
+    f.end_loan("a", "returned", 100_004)?
+    let .Some(end) = f.take("box", 100_005) else { fail refused(500, "none", "") }
+    assert end.work is .Cleanup && end.emulator == "17"
+    f.finish("a", end.n, "box", done(0), 100_006)
+    assert loan(f, "a").state is .Ended && f.phones.len() == 2
+}
+
+test "emulators are capped, and a waiting request gets the next one" {
+    let f = with_emulators()?
+    for id in ["a", "b", "c"] { ask_emulator(mut f, id, 10)? }
+    assert loan(f, "a").emulator_name == "emulator-17" && loan(f, "b").emulator_name == "emulator-17-2"
+    assert loan(f, "b").phone == "emulator-5642@box" && loan(f, "c").state is .Waiting
+    f.end_loan("a", "returned", 11)?
+    let .Some(t) = f.take("box", 12) else { fail refused(500, "none", "") }
+    f.finish("a", t.n, "box", done(0), 13)
+    assert loan(f, "c").state is .Preparing && loan(f, "c").phone == "emulator-5640@box"
+}
+
+test "an emulator is never a phone, and a phone never an emulator" {
+    let f = with_emulators()?
+    ask_emulator(mut f, "a", 10)?
+    f.request("p", "me", "", Want {}, 1_000_000, .None, 11)?
+    assert loan(f, "p").phone == "S1"
+    assert code_of(try f.request("n", "me", "", Want { phone: "emulator-17" }, 1000, .None, 12)) == "no_match"
+    assert code_of(try f.remove_phone("emulator-17")) == "emulator"
+    assert code_of(try f.pause_phone("emulator-17", true)) == "emulator"
+    assert code_of(try f.rename_phone("emulator-17", "x")) == "emulator"
+}
+
+test "a request for an emulator nobody can start is refused with what there is" {
+    let f = two_phones()?
+    assert (try f.request("a", "me", "", Want { emulator: "17" }, 1000, .None, 10)) is .Err(e) && e.message == "No machine offers emulators."
+    let _ = f.see_emulators("box", Offer { slots: 1, versions: ["17", "16"] }, [], 3)
+    assert (try f.request("a", "me", "", Want { emulator: "9" }, 1000, .None, 10)) is .Err(e) && e.message.contains("only 17, 16")
+    assert code_of(try f.request("a", "me", "", Want { emulator: "17", gpu: "Mali" }, 1000, .None, 10)) == "bad_want"
+    assert code_of(try f.request("a", "me", "", Want { emulator: "17", isolated: true }, 1000, .None, 10)) == "outside"
+}
+
+test "an emulator that cannot start, or stops, ends its loan with the reason" {
+    let f = with_emulators()?
+    ask_emulator(mut f, "a", 10)?
+    let .Some(t) = f.take("box", 11) else { fail refused(500, "none", "") }
+    f.finish("a", t.n, "box", Outcome { error: "no space" }, 12)
+    assert loan(f, "a").state is .Cleaning && loan(f, "a").reason == "the emulator could not start: no space"
+    ask_emulator(mut f, "b", 20)?
+    let .Some(clean) = f.take("box", 21) else { fail refused(500, "none", "") }
+    assert clean.loan == "a"
+    f.finish("a", clean.n, "box", done(0), 22)
+    let .Some(start) = f.take("box", 23) else { fail refused(500, "none", "") }
+    f.finish("b", start.n, "box", Outcome { exit_code: .Some(0), apps: .Some([]) }, 24)
+    let _ = f.see("box", [], [], 60_000)
+    f.tick(60_001)
+    assert loan(f, "b").reason == "the emulator stopped"
+}

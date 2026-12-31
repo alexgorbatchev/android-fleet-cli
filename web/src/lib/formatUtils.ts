@@ -11,7 +11,8 @@ export function formatSpan(ms: number): string {
 }
 
 /** The phone's model and Android version, or its serial number until it was read. */
-export function describePhone({ facts, serial }: IPhone): string {
+export function describePhone({ emulator, facts, serial }: IPhone): string {
+  if (emulator) return `Emulator, Android ${emulator}`;
   return facts ? `${facts.model}, Android ${facts.android}` : serial;
 }
 

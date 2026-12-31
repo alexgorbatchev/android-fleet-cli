@@ -48,13 +48,9 @@ export function NewPhoneItem({ phone }: INewPhoneItemProps): ReactElement {
 function describe({ link, machine }: INewPhone): ReactElement {
   switch (link) {
     case "online":
-      return <>Plugged into the computer {machine} and ready to add.</>;
+      return <>Computer: {machine}. The phone is ready to add.</>;
     case "unauthorized":
-      return (
-        <>
-          Plugged into the computer {machine}. Unlock the phone, choose Always allow from this computer, and tap Allow.
-        </>
-      );
+      return <>Computer: {machine}. Unlock the phone, choose Always allow from this computer, and tap Allow.</>;
     case "no_permission":
       return (
         <>

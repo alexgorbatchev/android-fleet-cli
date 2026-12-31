@@ -28,6 +28,9 @@ pub struct Sync {
     pub attached: Vec<Attached> = []
     /// Jobs it has not yet reported the end of.
     pub running: Vec<JobRef> = []
+    pub emulators: Offer = Offer {}
+    /// The emulators that answer, by serial.
+    pub emulators_up: Vec<str> = []
 }
 
 @derive(Eq, Show, std.Json)
