@@ -4,7 +4,7 @@ description: Use when testing an Android app on a real phone or a fresh emulator
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-30 11:00
-  last_modified: 2026-12-31 07:15
+  last_modified: 2026-12-31 16:42
   status: current
 ---
 
@@ -12,11 +12,13 @@ Set `AGENT=1` for compact output. Results go to stdout and progress to stderr. P
 
 ## Test an app
 
+For `run` or `loan create`, pass the current work reference with `--ref`. In T3 Code, use the current thread link. An issue URL or ticket ID also works. Supply the argument whenever `ANDROID_FLEET_REQUIRE_REF=true`.
+
 ```sh
-AGENT=1 android-fleet run app.apk                                         # it opens and stays open for 10 s
-AGENT=1 android-fleet run app.apk --test-apk app-tests.apk                # its instrumentation tests
-AGENT=1 android-fleet run app.apk --test-apk app-tests.apk --phones all   # on every phone that fits
-AGENT=1 android-fleet run app.apk --feature nfc -- 'dumpsys nfc | head'   # a command on the phone
+AGENT=1 android-fleet run app.apk --ref MAP-42                                         # it opens and stays open for 10 s
+AGENT=1 android-fleet run app.apk --ref MAP-42 --test-apk app-tests.apk                # its instrumentation tests
+AGENT=1 android-fleet run app.apk --ref MAP-42 --test-apk app-tests.apk --phones all   # on every phone that fits
+AGENT=1 android-fleet run app.apk --ref MAP-42 --feature nfc -- 'dumpsys nfc | head'   # a command on the phone
 ```
 
 `run` borrows a phone, installs the app, tries it, saves results, and returns the phone. It prints one line per phone, `OK: <phone>: ...` or `FAIL: <phone>: ...`, then the failures and the paths of `screen.png`, `logcat.txt` and `tests.txt` or `output.txt`. Open `screen.png` to see what the app showed. `--out <dir>` chooses where they go.
@@ -26,7 +28,7 @@ The APK must support the phone's processor, `arm64-v8a` on current phones.
 ## Work in several steps
 
 ```sh
-loan=$(AGENT=1 android-fleet loan create --task "Check the map screen" | cut -f1)
+loan=$(AGENT=1 android-fleet loan create --task "Check the map screen" --ref MAP-42 | cut -f1)
 AGENT=1 android-fleet loan install "$loan" app.apk
 AGENT=1 android-fleet loan launch "$loan" com.example.maps
 AGENT=1 android-fleet loan shell "$loan" -- 'input tap 540 1200'
@@ -64,7 +66,7 @@ A request waits in line as long as it takes. When no phone in the fleet has what
 `--emulator <version>` makes a new emulator with that Android version for `run` or `loan create`, and deletes it afterwards. `phone list` shows which versions there are.
 
 ```sh
-AGENT=1 android-fleet run app.apk --emulator 17
+AGENT=1 android-fleet run app.apk --ref MAP-42 --emulator 17
 ```
 
 Use one for quick checks while working, for an Android version no phone has, or for a device without any apps or settings. It has no real graphics chip, camera, NFC or battery, and never replaces a check on a real phone. Its graphics are drawn by the processor, so a game may show a black screen for the first half minute and run at less than one frame per second: give it `--for 60s`, and measure speed on a real phone. It cannot be combined with the options above. With `--phones 3` it runs on three emulators; `--phones all` is refused. The first loan of an Android version on a machine takes several minutes, later ones about a minute. Cloud agents and access keys cannot use emulators.
@@ -97,8 +99,8 @@ The user approves the machine on the page. On each phone, the user turns off the
 
 | Command | Options and defaults |
 | :--- | :--- |
-| `run <apk> [-- command]` | The options above; `--test-apk` path; `--runner` class; `--option` `name=value`, repeatable; `--for` time, `10s`; `--phones` count or `all`, `1`; `--out` directory, a new temporary one; `--timeout` time, `20m`; `--limit` time; `--why` text; `--as` name; `--task` text |
-| `loan create` | The options above; `--limit`; `--why`; `--as`; `--task`; `--no-wait` bool, `false`, returns the loan's ID before a phone is free |
+| `run <apk> [-- command]` | The options above; `--test-apk` path; `--runner` class; `--option` `name=value`, repeatable; `--for` time, `10s`; `--phones` count or `all`, `1`; `--out` directory, a new temporary one; `--timeout` time, `20m`; `--limit` time; `--why` text; `--as` name; `--task` reason, defaults to testing the APK; `--ref` reference |
+| `loan create` | The options above; `--limit`; `--why`; `--as`; `--task` reason, required; `--ref` reference; `--no-wait` bool, `false`, returns the loan's ID before a phone is free |
 | `loan list`, `loan inspect <loan>`, `loan rm <loan>` | |
 | `loan extend <loan> <time>` | `--why` text, required |
 | `loan install <loan> <apk>...`, `loan launch <loan> <package[/activity]>` | |

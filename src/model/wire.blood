@@ -147,11 +147,18 @@ pub struct Me {
 pub struct LoanAsk {
     pub owner: str
     pub task: str = ""
+    pub reference: str = ""
     pub want: Want = Want {}
     pub ttl_ms: u64
     /// More than the usual limit, which the owner has to approve; 0 asks for the usual limit.
     pub ask_ms: u64 = 0
     pub why: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PhoneUse {
+    pub task: str = ""
+    pub reference: str = ""
 }
 
 @derive(Eq, Show, std.Json)

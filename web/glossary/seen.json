@@ -1,38 +1,41 @@
 {
   "A01": {
-    "src/components/AccessPanel.tsx#{hosts.map(": "2e3dad704196",
-    "src/components/AccessItem.tsx": "925eeeadd113"
+    "src/components/AccessPanel.tsx#{hosts.map(": "8c34787434e8",
+    "src/components/AccessItem.tsx": "2c387438b347"
   },
   "A02": {
-    "src/components/AccessPanel.tsx#{borrowers.map(": "643900b66157",
+    "src/components/AccessPanel.tsx#{borrowers.map(": "01a0d855e75b",
     "src/components/AccessPanel.tsx#function describe({": "e25b295ac1a9"
   },
   "A03": {
     "src/components/KeyDialog.tsx": "db9141bc9541"
   },
   "G01": {
-    "src/components/FleetApp.tsx#<PageHeader": "15d20fc6db9d"
+    "src/components/FleetApp.tsx#<header": "373e8d56b622"
   },
   "G02": {
-    "src/components/FleetApp.tsx#<TabsList": "bb723b554913"
+    "src/components/FleetNav.tsx": "ce05938bce48"
   },
   "G03": {
-    "src/components/FleetApp.tsx#<ThemeToggle": "a80deca1c671"
+    "src/components/FleetApp.tsx#<ThemeMenu": "6b8515ed101a"
   },
   "G04": {
-    "src/components/FleetApp.tsx#describeError=": "d7f75848ed93"
+    "src/components/FleetApp.tsx#describeError=": "b627befad2c6"
+  },
+  "G05": {
+    "src/components/FleetNav.tsx": "ce05938bce48"
   },
   "L01": {
-    "src/components/LoanItem.tsx": "a5486d92741a"
+    "src/components/LoanItem.tsx": "8c822a747012"
   },
   "L02": {
-    "src/components/LoanSheet.tsx": "3d7ade3a2fee"
+    "src/components/LoanSheet.tsx": "66bf307d1f99"
   },
   "L03": {
-    "src/components/LoanSheet.tsx#const facts = [": "cf1c359b8b03"
+    "src/components/LoanSheet.tsx#const facts = [": "37b5c9cea3ac"
   },
   "L04": {
-    "src/components/StepItem.tsx": "92397a5187dd"
+    "src/components/StepItem.tsx": "a9c87f64e4fc"
   },
   "L05": {
     "src/components/StepOutput.tsx": "0e28d04cfc1b"
@@ -41,43 +44,43 @@
     "src/components/LoanSheet.tsx#<ConfirmationDialog": "3d84e5c27e95"
   },
   "P01": {
-    "src/components/PhoneCard.tsx": "501760cba6fa"
+    "src/components/PhoneCard.tsx": "82d583d5579f"
   },
   "P02": {
-    "src/components/PhonePicture.tsx": "096905cfb856",
-    "src/components/PhoneCard.tsx#<PlayIcon": "f25a4e32836e"
+    "src/components/PhonePicture.tsx": "b08e860560d6",
+    "src/components/PhoneCard.tsx#<PlayIcon": "a1551b2373c3"
   },
   "P03": {
-    "src/components/ToneLabel.tsx": "2a5d870356e0",
+    "src/components/ToneLabel.tsx": "d33c4944827c",
     "src/components/PhoneCard.tsx#function iconOf": "d7882e61a5b5"
   },
   "P04": {
-    "src/components/LoanLink.tsx": "d5dbf28c5934"
+    "src/components/LoanLink.tsx": "221b651539e7"
   },
   "P05": {
     "src/components/PhoneMenu.tsx": "7686617b8c4e"
   },
   "P06": {
-    "src/components/NewPhoneItem.tsx": "709f447b927a"
+    "src/components/NewPhoneItem.tsx": "d5cab54a41c7"
   },
   "P07": {
-    "src/components/ConnectGuide.tsx": "a743428bd0ef"
+    "src/components/ConnectGuide.tsx": "b1148a73f464"
   },
   "P08": {
-    "src/components/PhoneDetails.tsx": "faa3d4c5ded2"
+    "src/components/PhoneDetails.tsx": "6b166fa50701"
   },
   "P09": {
     "src/components/PhoneNameDialog.tsx": "822dae9b1709"
   },
   "P10": {
-    "src/components/PhonesPanel.tsx#<EmptyState": "132fa70f1544"
+    "src/components/PhonesPanel.tsx#<EmptyState": "9676606ad3da"
   },
   "P11": {
-    "src/components/LivePhone.tsx": "98c567a0b672",
-    "src/components/LiveScreen.tsx": "28cd95c0eaca"
+    "src/components/LivePhone.tsx": "f08c318c335a",
+    "src/components/LiveScreen.tsx": "3de1500d24cc"
   },
   "P12": {
-    "src/components/LiveHandover.tsx#if (!loan?.taken)": "bd28dc1dde51"
+    "src/components/LiveHandover.tsx#if (!loan?.taken)": "5c1406b186c3"
   },
   "P13": {
     "src/components/LiveControls.tsx#aria-label=\"Phone controls\"": "c40173299148"
@@ -86,7 +89,7 @@
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "P15": {
-    "src/components/LiveControls.tsx#<form id={formId}": "f3f6e834a85c"
+    "src/components/LiveControls.tsx#<form id={formId}": "fde1830d113f"
   },
   "P16": {
     "src/components/LiveHandover.tsx#open={isFinishing}": "a27a3790b85a"
@@ -94,16 +97,28 @@
   "P17": {
     "src/components/LivePhone.tsx#{failure &&": "0ed851924421"
   },
+  "P18": {
+    "src/components/PhonesPanel.tsx#function FleetCounts": "ef20a43b7bb0"
+  },
+  "P19": {
+    "src/components/TakeOverDialog.tsx": "a611dc45afdf"
+  },
+  "P20": {
+    "src/components/LiveControls.tsx#function LiveLoan": "9c01bc3c4031"
+  },
   "R01": {
-    "src/components/SignInRequest.tsx": "4a98bb964c8b"
+    "src/components/SignInRequest.tsx": "d4221c49a3ce"
   },
   "R02": {
-    "src/components/TimeRequest.tsx": "49ce72a29a7f"
+    "src/components/TimeRequest.tsx": "f18afbe985be"
   },
   "R03": {
-    "src/components/Requests.tsx#{isLinkStale && (": "c05fe6ec1830"
+    "src/components/Requests.tsx#{isLinkStale && (": "962f139cde4c"
+  },
+  "R04": {
+    "src/components/RequestCard.tsx": "8008d70c8a2d"
   },
   "shared": {
-    "src/styles.css": "dd12046298d2"
+    "src/styles.css": "dc6839e80ae6"
   }
 }

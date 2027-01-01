@@ -43,7 +43,7 @@ export function createFleetApi(fetchUrl: Fetch): IFleetApi {
     pausePhone: (serial, isPaused) => change("PATCH", phoneUrl(serial), { paused: isPaused }),
     removePhone: (serial) => change("DELETE", phoneUrl(serial)),
     takePicture: (serial) => change("POST", `${phoneUrl(serial)}/screen`),
-    takeOver: (serial) => change("POST", `${phoneUrl(serial)}/take-over`),
+    takeOver: (serial, purpose) => change("POST", `${phoneUrl(serial)}/take-over`, purpose),
     async sendGestures(serial, gestures) {
       await send("POST", `${phoneUrl(serial)}/gestures`, { gestures });
     },

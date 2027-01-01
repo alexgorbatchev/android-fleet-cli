@@ -102,7 +102,7 @@ export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreen
   };
 
   return (
-    <div className="relative size-full overflow-hidden bg-muted @xl:static @xl:w-auto" data-testid="LiveScreen">
+    <div className="relative size-full overflow-hidden @xl:static @xl:w-auto" data-testid="LiveScreen">
       <canvas
         ref={show}
         width={width}

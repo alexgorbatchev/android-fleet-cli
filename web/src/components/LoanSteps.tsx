@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { Heading, LoadState, Stack, Text } from "@alexgorbatchev/shadcn";
 import { RequestError } from "../lib/RequestError";
+import type { Tone } from "../types";
 import { StepItem } from "./StepItem";
 import { useFleetActions } from "../hooks/useFleetActions";
 import { useLive } from "../hooks/useLive";
@@ -8,6 +9,8 @@ import { useLive } from "../hooks/useLive";
 interface ILoanStepsProps {
   loan: string;
 }
+
+const DOTS: Record<Tone, string> = { good: "bg-success", busy: "bg-primary", warn: "bg-warning", off: "bg-input" };
 
 /** What was done on the phone, kept current while it shows. */
 export function LoanSteps({ loan }: ILoanStepsProps): ReactElement {
@@ -21,11 +24,17 @@ export function LoanSteps({ loan }: ILoanStepsProps): ReactElement {
       <LoadState state={live} label="steps" describeError={RequestError.messageOf}>
         {({ steps }) =>
           steps.length > 0 ? (
-            <Stack gap="control">
+            <ol className="ms-1.5">
               {steps.toReversed().map((step) => (
-                <StepItem key={step.n} loan={loan} step={step} />
+                <li key={step.n} className="relative border-s border-border ps-5 pb-3 last:pb-0">
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -start-[5.5px] top-4 size-2.5 rounded-full ring-4 ring-popover ${DOTS[step.tone]}`}
+                  />
+                  <StepItem loan={loan} step={step} />
+                </li>
               ))}
-            </Stack>
+            </ol>
           ) : (
             <Text tone="muted">Nothing yet.</Text>
           )

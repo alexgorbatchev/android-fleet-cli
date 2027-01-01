@@ -12,7 +12,7 @@
 - **Tests in one command**: `android-fleet run` installs an app, opens it or runs its instrumentation tests on one phone or on all that fit, and saves screenshots, logs and test output.
 - **Makes emulators on request**: `--emulator 17` starts a new Android 17 emulator for one borrower and deletes it afterwards. A borrower gets one only when it asks for one.
 - **Returns phones clean**: apps and files a borrower added are removed, and common display settings are reset. Apps that were already on the phone stay, and a borrower cannot replace them.
-- **Shows what is going on**: a page lists phones, loans, and everything each loan did, and is where you approve sign-ins and longer loans.
+- **Shows what is going on**: the dashboard shows who has each phone and why. Open a loan to see its work reference and steps, or approve requests from the dashboard.
 - **Shows phones live**: open a phone on the page to watch its screen while an agent uses it, or take it over and use it with your own mouse, fingers and keyboard.
 
 # How It Works
@@ -22,7 +22,7 @@
 - A new phone shows up on the page, and is lent out only after you add it and give it a name.
 - An agent signs in once per machine. You approve it on the page after comparing a short code.
 - The agent borrows a phone, works with it through `android-fleet`, and returns it. The service cleans the phone, and the next in line gets it.
-- You can watch any connected phone on the page. **Take over** ends the agent's loan, tells it why, and gives you the phone as it is. **Finish** has it cleaned for the next borrower.
+- You can watch any connected phone on the page. **Take over** asks why you need the phone, ends the agent's loan, and gives you the phone as it is. **Finish** has it cleaned for the next borrower.
 
 # How it Really Works
 
@@ -102,7 +102,7 @@ Sample Output:
 For several steps, borrow a phone, use it, and hand it back:
 
 ```bash
-loan=$(android-fleet loan create --model "Pixel 7" --task "Check the map" | cut -f1)
+loan=$(android-fleet loan create --model "Pixel 7" --task "Check the map" --ref MAP-42 | cut -f1)
 android-fleet loan install "$loan" app.apk
 android-fleet loan launch "$loan" com.example.maps
 android-fleet loan screenshot "$loan" map.png
@@ -121,7 +121,7 @@ android-fleet loan rm "$loan"
 
 # Options & Flags
 
-Every command prints its options with `--help`.
+Every command prints its options with `--help`. Set `ANDROID_FLEET_REQUIRE_REF=true` to require `--ref` on `loan create` and `run` in that CLI environment.
 
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -142,8 +142,9 @@ Every command prints its options with `--help`.
 | `--emulator <version>` | | | A fresh emulator with this Android version instead of a phone; not together with the options above |
 | `--limit <time>` | | `30m` | Ask the owner for a longer loan |
 | `--why <text>` | | | Why it is needed for longer; required with `--limit` |
-| `--as <name>` | | | Name shown in the list of loans |
-| `--task <text>` | | | What the phone is for, shown in the list of loans |
+| `--as <name>` | | Local user, machine, and directory | Label shown alongside the approved account or access key |
+| `--task <text>` | | For `run`, the APK being tested | One-line reason for the loan, required for `loan create` |
+| `--ref <reference>` | | | T3 thread link, issue link, or plain work reference |
 
 `android-fleet run <apk> [command]`
 

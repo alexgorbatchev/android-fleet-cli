@@ -85,9 +85,16 @@ async function watchStill(page: IPlaywrightPage): Promise<void> {
 async function useIt(page: IPlaywrightPage): Promise<void> {
   // Only this page believes that the owner has the phone.
   const response = await fetch(`${url}/api/fleet`, { headers: { "x-android-fleet": "1" } });
-  const text = await response.text();
-  const body = text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner");
-  await wholePage(page).route("**/api/fleet", (route) => route.fulfill({ contentType: "application/json", body }));
+  const fleet: IFleet = await response.json();
+  const loan = fleet.loans.find(({ id }) => id === "demo-run");
+  if (!loan) throw new Error("The made-up fleet has no Pixel 7a loan");
+  loan.taken = true;
+  loan.taken_by = "Riley";
+  loan.taken_task = "Reproduce a map rendering bug";
+  loan.taken_reference = "MAP-76";
+  const phone = fleet.phones.find(({ loan: id }) => id === loan.id);
+  if (phone) phone.status = "Used by the owner";
+  await wholePage(page).route("**/api/fleet", (route) => route.fulfill({ json: fleet }));
   await watchStill(page);
   await wholePage(page).getByRole("button", { name: "Finish" }).waitFor();
 }
@@ -126,15 +133,15 @@ const config: IGlossaryConfig = {
 
   captures: {
     G01: {
-      source: "src/components/FleetApp.tsx#<PageHeader",
+      source: "src/components/FleetApp.tsx#<header",
       target: "h1 >> xpath=ancestor::header[1]",
       spotlight: true,
       viewport: NARROW,
     },
-    G02: { source: "src/components/FleetApp.tsx#<TabsList", target: "role=tablist", spotlight: true },
+    G02: { source: "src/components/FleetNav.tsx", target: "role=tablist", spotlight: true },
     G03: {
-      source: "src/components/FleetApp.tsx#<ThemeToggle",
-      target: "footer > *",
+      source: "src/components/FleetApp.tsx#<ThemeMenu",
+      target: 'role=button[name="Color theme"]',
       spotlight: true,
       viewport: NARROW,
     },
@@ -145,23 +152,37 @@ const config: IGlossaryConfig = {
       viewport: NARROW,
       prepare: loseServer,
     },
+    G05: {
+      source: "src/components/FleetNav.tsx",
+      target: "role=tablist",
+      spotlight: true,
+      viewport: { width: 400, height: 760 },
+    },
 
     R01: {
       source: "src/components/SignInRequest.tsx",
       target: "data-testid=SignInRequest",
       spotlight: true,
       viewport: NARROW,
+      prepare: click("button", "studio wants to borrow phones"),
     },
     R02: {
       source: "src/components/TimeRequest.tsx",
       target: "data-testid=TimeRequest",
       spotlight: true,
       viewport: NARROW,
+      prepare: click("button", "codex wants to keep pixel-7a for 2h"),
     },
     R03: {
       source: "src/components/Requests.tsx#{isLinkStale && (",
       path: "/?code=OLD1-LINK",
       target: "text=This sign-in link no longer works >> xpath=..",
+      spotlight: true,
+      viewport: NARROW,
+    },
+    R04: {
+      source: "src/components/RequestCard.tsx",
+      target: "data-testid=SignInRequest",
       spotlight: true,
       viewport: NARROW,
     },
@@ -266,6 +287,26 @@ const config: IGlossaryConfig = {
         await useIt(page);
         await click("button", "Back")(page);
       },
+    },
+    P18: {
+      source: "src/components/PhonesPanel.tsx#function FleetCounts",
+      target: 'role=list[name="Phones by state"]',
+      spotlight: true,
+    },
+    P19: {
+      source: "src/components/TakeOverDialog.tsx",
+      target: 'role=dialog[name="Take over pixel-7a?"]',
+      prepare: async (page) => {
+        await watchStill(page);
+        await click("button", "Take over")(page);
+      },
+    },
+    P20: {
+      source: "src/components/LiveControls.tsx#function LiveLoan",
+      target: "data-testid=LiveLoan",
+      spotlight: true,
+      viewport: { width: 1280, height: 900 },
+      prepare: useIt,
     },
 
     L01: {

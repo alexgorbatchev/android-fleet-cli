@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from "react";
-import { CircleAlertIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, CircleAlertIcon, XIcon } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -7,17 +7,24 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+  RelativeTime,
   Text,
 } from "@alexgorbatchev/shadcn";
 import { useFleetActions } from "../hooks/useFleetActions";
 import { createGestureQueue } from "../lib/createGestureQueue";
 import { createLiveVideo } from "../lib/createLiveVideo";
 import { createPlayer } from "../lib/createPlayer";
+import { holderOf } from "../lib/holderOf";
 import { RequestError } from "../lib/RequestError";
 import type { IPhoneProps } from "../types";
 import { LiveControls } from "./LiveControls";
 import { LiveHandover } from "./LiveHandover";
 import { LiveScreen } from "./LiveScreen";
+import { Reference } from "./Reference";
 import { ToneLabel } from "./ToneLabel";
 
 interface ILivePhoneProps extends IPhoneProps {
@@ -53,19 +60,56 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
     ),
   );
   const isInHand = loan?.taken === true && loan.state === "active";
+  const holder = loan && holderOf(loan);
   return (
     // The picture reaches the edges of the window, so the dialog's own padding goes.
     <div className="-m-panel flex min-h-0 flex-1 flex-col" data-testid="LiveView">
-      <header className="flex min-h-[max(var(--ag-target-min),calc(var(--ag-control-h)+6px))] shrink-0 items-center gap-2 border-b border-border ps-3 pe-1">
-        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+      <header className="flex min-h-[max(var(--ag-target-min),calc(var(--ag-control-h)+6px))] shrink-0 items-center gap-2 border-b border-border bg-card ps-3 pe-1">
+        <div className="relative flex min-w-0 flex-1 flex-col justify-center self-stretch lg:flex-row lg:items-center lg:justify-start lg:gap-3">
           <DialogTitle render={<h2 className="truncate" title={name} />}>{name}</DialogTitle>
-          <DialogDescription render={<div className="flex min-w-0 leading-tight sm:shrink-0" title={phone.status} />}>
+          <DialogDescription render={<div className={holder ? "sr-only lg:flex lg:not-sr-only" : "flex min-w-0"} />}>
             <ToneLabel tone={phone.tone} size="xs" truncate>
               {phone.status}
             </ToneLabel>
           </DialogDescription>
+          {loan && holder && (
+            <Popover>
+              <PopoverTrigger
+                aria-label={`Loan details for ${name}`}
+                render={
+                  <button
+                    type="button"
+                    className="flex min-w-0 items-center gap-1 self-start text-primary outline-none before:absolute before:inset-0 focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+                  />
+                }
+              >
+                <ToneLabel tone={phone.tone} size="xs" truncate>
+                  {holder.name}
+                </ToneLabel>
+                <span className="shrink-0">
+                  <ChevronDownIcon aria-hidden="true" size={12} />
+                </span>
+              </PopoverTrigger>
+              <PopoverContent align="start">
+                <div className="space-y-1 wrap-anywhere">
+                  <PopoverTitle>{holder.name}</PopoverTitle>
+                  {holder.task && <Text size="sm">{holder.task}</Text>}
+                  {holder.reference && (
+                    <Text size="sm">
+                      <Reference text={holder.reference} />
+                    </Text>
+                  )}
+                  {loan.state === "active" && loan.due_at > 0 && (
+                    <Text size="sm" tone="muted">
+                      due back <RelativeTime value={loan.due_at} />
+                    </Text>
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
         </div>
-        <LiveHandover phone={phone} loan={loan} act={act} onFailure={setFailure} />
+        <LiveHandover phone={phone} loan={loan} act={act} />
         <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
           <XIcon aria-hidden="true" />
         </DialogClose>

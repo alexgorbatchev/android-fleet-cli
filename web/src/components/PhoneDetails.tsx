@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import {
   DescriptionDetails,
   DescriptionList,
@@ -9,7 +9,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Grid,
   Stack,
   Text,
 } from "@alexgorbatchev/shadcn";
@@ -26,6 +25,8 @@ interface IPhoneDetailsProps {
 
 /** Everything a borrower can ask a phone for. */
 export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps): ReactElement {
+  // The focus starts on the dialog: the first control is far down, and would scroll the phone out of a narrow view.
+  const popup = useRef<HTMLDivElement>(null);
   const { facts } = phone;
   const rows = [
     ["Serial number", phone.serial],
@@ -44,7 +45,7 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
   ];
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent size="wide">
+      <DialogContent ref={popup} size="wide" initialFocus={popup}>
         <DialogHeader>
           <DialogTitle>{phone.name}</DialogTitle>
           <DialogDescription>
@@ -52,8 +53,13 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
           </DialogDescription>
         </DialogHeader>
         <ScrollBody>
-          <Grid columns={{ base: 1, md: 2 }} gap="panel" data-testid="PhoneDetails--body">
-            <PhonePicture phone={phone} size="large" />
+          <div
+            className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:items-start md:gap-6"
+            data-testid="PhoneDetails--body"
+          >
+            <div className="flex justify-center rounded-sm bg-bench p-4 md:sticky md:top-0 md:p-6">
+              <PhonePicture phone={phone} size="large" />
+            </div>
             <Stack gap="panel">
               <DescriptionList orientation="aligned" aria-label={`About ${phone.name}`}>
                 {rows.map(([term, details]) => (
@@ -72,7 +78,7 @@ export function PhoneDetails({ phone, isOpen, onOpenChange }: IPhoneDetailsProps
                 <Text tone="muted">The rest is read when the phone comes online.</Text>
               )}
             </Stack>
-          </Grid>
+          </div>
         </ScrollBody>
       </DialogContent>
     </Dialog>

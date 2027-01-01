@@ -28,6 +28,7 @@ owner() { curl -fsS -H 'x-forwarded-user: owner' -H 'x-android-fleet: 1' "$@"; }
 export AGENT=1 TMPDIR=$work ANDROID_FLEET_OWNER=e2e
 export ANDROID_FLEET_ADB=$work/adb ANDROID_FLEET_AAPT2=$here/fake-aapt2 XDG_CACHE_HOME=$work/cache
 unset ANDROID_FLEET_URL ANDROID_FLEET_TOKEN
+export ANDROID_FLEET_REQUIRE_REF=false
 ln -s "$here/fake-adb" "$work/adb"
 for serial in S7 S8; do
     mkdir "$work/$serial"
@@ -133,14 +134,22 @@ code=0; "$program" run "$work/app.apk" --feature lidar >"$work/run4.log" 2>&1 ||
 [ $code = 3 ] && grep -q 'has no lidar' "$work/run4.log" || fail "an impossible request: $code $(cat "$work/run4.log")"
 
 listed 'Emulators on desk: up to 2 at once, Android 17' || fail "the emulators are not listed"
-"$program" run "$work/app.apk" --emulator 17 --phones 2 --for 0s --out "$work/emulated" >"$work/run5.log" 2>&1 || fail "run on emulators: $(cat "$work/run5.log")"
+ANDROID_FLEET_REQUIRE_REF=true "$program" run "$work/app.apk" --emulator 17 --phones 2 --for 0s --ref "t3-thread://v2/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222" --out "$work/emulated" >"$work/run5.log" 2>&1 || fail "run on emulators: $(cat "$work/run5.log")"
 [ "$(grep -c '^OK: emulator-17.*: the app stayed open' "$work/run5.log")" = 2 ] || fail "both emulators should pass: $(cat "$work/run5.log")"
 [ "$(find "$work/emulated" -name logcat.txt | wc -l)" -eq 2 ] || fail "each emulator should have its own results"
 grep -q 'does not replace a check on a real phone' "$work/run5.log" || fail "the note about real phones"
 code=0; "$program" run "$work/app.apk" --emulator 9 >"$work/run6.log" 2>&1 || code=$?
 [ $code = 3 ] && grep -q 'only 17' "$work/run6.log" || fail "an unknown emulator: $code $(cat "$work/run6.log")"
 
-loan=$("$program" loan create --phone seven 2>/dev/null | cut -f1)
+code=0; "$program" loan create --phone seven --task '   ' >"$work/blank-task.log" 2>&1 || code=$?
+[ "$code" = 2 ] && matches 'Use --task' <"$work/blank-task.log" || fail "a blank loan task: $code"
+code=0; ANDROID_FLEET_REQUIRE_REF=true "$program" loan create --phone seven --task 'Review setup' --ref '  ' >"$work/missing-ref.log" 2>&1 || code=$?
+[ "$code" = 2 ] && matches 'Give a work reference' <"$work/missing-ref.log" || fail "a missing required reference: $code"
+code=0; ANDROID_FLEET_REQUIRE_REF=true "$program" run "$work/app.apk" --phone seven >"$work/run-no-ref.log" 2>&1 || code=$?
+[ "$code" = 2 ] && matches 'Give a work reference' <"$work/run-no-ref.log" || fail "run without a required reference: $code"
+loan=$(ANDROID_FLEET_REQUIRE_REF=true "$program" loan create --phone seven --task 'Review setup' --ref ' DEV-42 ' 2>/dev/null | cut -f1)
+"$program" loan inspect "$loan" | matches '^task: Review setup$' || fail "the loan's task was not recorded"
+"$program" loan inspect "$loan" | matches '^reference: DEV-42$' || fail "the loan's reference was not recorded"
 "$program" loan install "$loan" "$work/app.apk" | matches 'OK: Installed com.app' || fail "loan install"
 code=0; said=$("$program" loan shell "$loan" -- 'echo hi; exit 5') || code=$?
 [ $code = 5 ] && [ "$said" = hi ] || fail "loan shell: $code $said"
@@ -175,7 +184,10 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-user: owner' -H 'x
 [ "$code" = 409 ] || fail "the owner's hands on a borrowed phone: $code"
 # The borrower only looks again once its command was stopped, and must still learn who stopped it.
 kill -STOP $held
-owner -o /dev/null -X POST "$phone/take-over"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'x-forwarded-user: owner' -H 'x-android-fleet: 1' -d '{"task":" "}' "$phone/take-over")
+[ "$code" = 400 ] || fail "takeover without a reason: $code"
+owner -o /dev/null -d '{"task":"Check the screen"}' "$phone/take-over"
+owner "http://127.0.0.1:$page/api/fleet" | matches '"taken_by":"owner","taken_task":"Check the screen"' || fail "the takeover identity and task were not recorded"
 stopped() { owner "http://127.0.0.1:$page/api/loans/$loan" | matches "It was stopped."; }
 until_ok stopped
 kill -CONT $held

@@ -2,3 +2,54 @@
 @import "@alexgorbatchev/shadcn/theme.css";
 @import "@alexgorbatchev/shadcn/sources/core.css";
 @import "@alexgorbatchev/shadcn/sources/image-viewer.css";
+
+@theme inline {
+  --color-device: var(--device);
+  --color-device-edge: var(--device-edge);
+  --color-device-ink: var(--device-ink);
+}
+
+/* Cards and bars stand on a page of a different shade; the library draws both the same. */
+:root,
+[data-theme="dark"] {
+  --background: #0c0e11;
+  --card: #16191e;
+  --popover: #16191e;
+  --bench: #1f242b;
+  --bench-dot: #343b45;
+  --device: #050607;
+  --device-edge: #5a6370;
+  --device-ink: #929ba7;
+}
+
+[data-theme="light"] {
+  --background: #f0f2f5;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --bench: #e3e7ed;
+  --bench-dot: #c3cad4;
+  --device: #14171b;
+  --device-edge: #3b424c;
+  --device-ink: #a3abb6;
+}
+
+/* Before a script sets data-theme, the page follows the system. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --background: #f0f2f5;
+    --card: #ffffff;
+    --popover: #ffffff;
+    --bench: #e3e7ed;
+    --bench-dot: #c3cad4;
+    --device: #14171b;
+    --device-edge: #3b424c;
+    --device-ink: #a3abb6;
+  }
+}
+
+/* The surface that phones lie on, wherever one is shown. */
+@utility bg-bench {
+  background-color: var(--bench);
+  background-image: radial-gradient(var(--bench-dot) 1px, transparent 1px);
+  background-size: 14px 14px;
+}

@@ -40,6 +40,11 @@ pub struct LoanView {
     pub id: str
     pub owner: str
     pub task: str
+    pub reference: str = ""
+    /// The holder after a takeover. The original borrower remains in owner/task/reference.
+    pub taken_by: str = ""
+    pub taken_task: str = ""
+    pub taken_reference: str = ""
     pub status: str
     pub tone: Tone
     pub state: LoanState
@@ -202,7 +207,7 @@ pub fn Offer.words(o: Offer) -> str {
     if o.slots == 0 || o.versions.is_empty() { "" } else { "up to ${o.slots} at once, Android ${std.text.join(o.versions, ", ")}" }
 }
 
-pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
+pub fn Fleet.loan_view(f: Fleet, l: Loan, show_takeover: bool = false) -> LoanView {
     let place: u64 = if l.state is .Waiting {
         f.loans.count({ other => other.state is .Waiting && other.created_at < l.created_at }) + 1
     } else { 0 }
@@ -214,8 +219,15 @@ pub fn Fleet.loan_view(f: Fleet, l: Loan) -> LoanView {
         .Cleaning => (if emulated { "Deleting the emulator" } else { "Cleaning the phone" }, .Busy),
         .Ended => (capital(l.reason), if l.reason == RETURNED { .Good } else { .Warn }),
     }
+    let taken_by = if !show_takeover || l.taken_at == 0 { "" }
+        else if !l.taken_by.is_empty() { l.taken_by.clone() }
+        else if !l.access.is_empty() { "Owner" }
+        else { "" }
     LoanView {
-        id: l.id.clone(), owner: l.owner.clone(), task: l.task.clone(), status, tone, state: l.state,
+        id: l.id.clone(), owner: l.owner.clone(), task: l.task.clone(), reference: l.reference.clone(), status, tone, state: l.state,
+        taken_by,
+        taken_task: if show_takeover { l.taken_task.clone() } else { "" },
+        taken_reference: if show_takeover { l.taken_reference.clone() } else { "" },
         phone: if emulated { l.emulator_name.clone() } else { match f.phone_at(l.phone) { .Some(i) => f.phones[i].name.clone(), .None => l.phone.clone() } },
         wants: l.want.words(), reason: l.reason.clone(), ask: l.ask.clone(), created_at: l.created_at, granted_at: l.granted_at,
         ended_at: l.ended_at, due_at: if l.granted_at > 0 && l.taken_at == 0 { l.granted_at + l.limit_ms } else { 0 }, place,
@@ -279,7 +291,7 @@ pub fn Hub.fleet_view(h: Hub, viewer: Option<Access>, now: u64) -> FleetView {
     for i in 0..f.loans.len() {
         let l = f.loans[f.loans.len() - 1 - i].clone()
         let mine = match viewer { .Some(a) => a.id == l.access, .None => true }
-        if !outside || mine { loans.push(f.loan_view(l)) }
+        if !outside || mine { loans.push(f.loan_view(l, viewer is .None)) }
     }
     let new_phones: Vec<NewPhone> = []
     let machines: Vec<MachineView> = []

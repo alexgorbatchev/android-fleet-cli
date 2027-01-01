@@ -59,7 +59,8 @@ fn Broker.answer_page(b: Broker, req: http.Request) -> http.Response
     let now = now_ms()
     let route = PAGE_ROUTES[req.route_id().to_u64()]
     if route == "GET /health" { return ok(Done {}) }
-    if (req.header("x-forwarded-user") ?? "").trim().len() == 0 {
+    let viewer = (req.header("x-forwarded-user") ?? "").trim()
+    if viewer.is_empty() {
         fail refused(401, "signed_out", "This page must be opened through the sign-in proxy.")
     }
     // Another site can make a browser send a form here, but not this header.
@@ -84,8 +85,9 @@ fn Broker.answer_page(b: Broker, req: http.Request) -> http.Response
             return http.Response.text(200, b.serial_of(key)?).with_header("cache-control", "no-store")
         },
         "POST /api/phones/{serial}/take-over" => {
+            let purpose = req.json<PhoneUse>()?
             let id = new_id()?
-            b.change({ mut h => try h.state.fleet.take_over(key, id, now) })?
+            b.change({ mut h => try h.state.fleet.take_over(key, id, now, viewer, purpose.clone()) })?
         },
         "POST /api/phones/{serial}/gestures" => {
             let serial = b.serial_of(key)?

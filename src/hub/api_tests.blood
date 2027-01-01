@@ -86,7 +86,9 @@ test "the page needs the proxy's sign-in, and changes need the page" {
                 let ci = Server { url: "http://hub.test", token: made.token.clone() }
                 assert ci.get<Me>("/api/cli/me")?.outside
                 assert refusal(ci, .Post, "/api/cli/host/sync", "{\"version\":\"1\"}") == "not_a_host"
-                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000}") == "no_phones"
+                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"task\":\"   \",\"ttl_ms\":60000}") == "no_task"
+                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\" \",\"task\":\"Check startup\",\"ttl_ms\":60000}") == "bad_name"
+                assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"task\":\"Check startup\",\"ttl_ms\":60000}") == "no_phones"
                 assert refusal(ci, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":1}") == "bad_ttl"
             }
             assert page(.Delete, "/api/access/${view.access[0].id}").status == 200
@@ -120,7 +122,7 @@ test "the owner manages phones and answers requests for more time" {
 
             let ask: Option<Ask> = .Some(Ask { ms: 7_200_000, why: "a soak test" })
             let now = now_ms()
-            let asked = b.change({ mut h => try h.state.fleet.request("a1", "me", "", Want {}, 600_000, ask.clone(), now) })
+            let asked = b.change({ mut h => try h.state.fleet.request("a1", "me", "Soak test", Want {}, 600_000, ask.clone(), now) })
             assert asked is .Ok(_)
             assert page(.Post, "/api/loans/a1/answer", "{\"approve\":true}").status == 200
             assert b.with({ mut h => h.state.fleet.loans[0].limit_ms }) == 7_200_000

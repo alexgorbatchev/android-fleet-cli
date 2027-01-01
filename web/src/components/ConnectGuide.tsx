@@ -1,20 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
-import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-  Stack,
-  Text,
-} from "@alexgorbatchev/shadcn";
+import { CheckIcon, CircleDashedIcon } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Text } from "@alexgorbatchev/shadcn";
 import type { INewPhone } from "../types";
 import { Command } from "./Command";
 import { NewPhoneItem } from "./NewPhoneItem";
@@ -77,30 +63,34 @@ export function ConnectGuide({ newPhones, isOpen, onOpenChange }: IConnectGuideP
           </DialogDescription>
         </DialogHeader>
         <ScrollBody>
-          <Stack gap="panel" data-testid="ConnectGuide--body">
-            <ItemGroup aria-label="Steps">
+          <div className="flex flex-col gap-4" data-testid="ConnectGuide--body">
+            <ol aria-label="Steps" className="flex flex-col">
               {steps.map(({ title, description, isDone }, index) => (
-                <Item key={title} size="xs" variant="flush" role="listitem">
-                  <ItemMedia variant="icon">
-                    {isDone === undefined && (
-                      <Text render={<span />} size="sm" tone="muted">
-                        {index + 1}.
-                      </Text>
-                    )}
-                    {isDone === true && <CircleCheckIcon role="img" aria-label="Done" />}
-                    {isDone === false && <CircleDashedIcon role="img" aria-label="Not done yet" />}
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle wrap>{title}</ItemTitle>
-                    <ItemDescription wrap>{description}</ItemDescription>
-                  </ItemContent>
-                </Item>
+                <li key={title} className="group relative flex gap-3 pb-4 last:pb-0">
+                  <span
+                    aria-hidden="true"
+                    className="absolute start-3.5 top-7 bottom-0 border-s border-border group-last:hidden"
+                  />
+                  <span
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full border text-sm font-medium ${isDone ? "border-success text-success" : "border-input text-muted-foreground"}`}
+                  >
+                    {isDone === undefined && index + 1}
+                    {isDone === true && <CheckIcon role="img" aria-label="Done" size={16} />}
+                    {isDone === false && <CircleDashedIcon role="img" aria-label="Not done yet" size={16} />}
+                  </span>
+                  <div className="min-w-0 pt-0.5">
+                    <Text weight="medium">{title}</Text>
+                    <Text size="sm" tone="muted">
+                      {description}
+                    </Text>
+                  </div>
+                </li>
               ))}
-            </ItemGroup>
+            </ol>
             {newPhones.map((phone) => (
               <NewPhoneItem key={phone.serial} phone={phone} />
             ))}
-          </Stack>
+          </div>
         </ScrollBody>
       </DialogContent>
     </Dialog>

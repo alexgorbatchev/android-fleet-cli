@@ -166,15 +166,14 @@ fn Broker.check_sign_in(b: Broker, check: SignInCheck, now: u64) -> SignInAnswer
 fn Broker.lend(b: Broker, ask: LoanAsk, me: Access, now: u64) -> LoanView
     needs { std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { Refused, std.os.Errno, std.sys.IoError } {
     let owner = clean_name(ask.owner)?
-    if me.key { owner = "${me.name}: $owner" }
-    if ask.task.len() > 200 { fail refused(400, "long_task", "Describe the task in at most 200 characters.") }
+    if owner != me.name { owner = "${me.name}: $owner" }
     if ask.ttl_ms < SILENT_MIN_MS || ask.ttl_ms > SILENT_MAX_MS { fail refused(400, "bad_ttl", "A borrower may be silent for 10 seconds to 15 minutes.") }
     let id = new_id()?
     let want = ask.want.clone()
     if me.outside { want.isolated = true }
     let longer: Option<Ask> = if ask.ask_ms > 0 { .Some(Ask { ms: ask.ask_ms, why: ask.why.clone() }) } else { .None }
     std.sys.Fs.make_dir_all("${b.loan_dir(id)}/files")?
-    let lent = b.change({ mut h => try h.state.fleet.request(id, owner, ask.task, want.clone(), ask.ttl_ms, longer.clone(), now, me.id) })
+    let lent = b.change({ mut h => try h.state.fleet.request(id, owner, ask.task, want.clone(), ask.ttl_ms, longer.clone(), now, me.id, ask.reference) })
     if lent is .Err(why) {
         std.sys.Fs.remove_tree(b.loan_dir(id))?
         fail why.clone()

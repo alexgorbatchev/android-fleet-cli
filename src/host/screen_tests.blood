@@ -56,7 +56,7 @@ test "a phone is shown while somebody looks, does what the owner does, and is le
             b.feed({ mut s => s.join("S7", 9, now_ms()) })
             h.sync()?
             assert h.bench.with({ mut w => w.busy && w.watched == ["S7"] })
-            let taken = b.with({ mut f => try f.state.fleet.take_over("seven", "o1", now_ms()) })
+            let taken = b.with({ mut f => try f.state.fleet.take_over("seven", "o1", now_ms(), "Test owner", PhoneUse { task: "Check the stream" }) })
             assert taken is .Ok(_)
             scope {
                 let worker = fork {

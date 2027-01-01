@@ -69,7 +69,7 @@ fn Host.settle(h: Host) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.
 }
 
 fn Host.borrow(h: Host, me: Server, move want: Want) -> LoanView needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, http.Call } fails { Refused, Unreachable } {
-    let loan = me.post<LoanView, LoanAsk>("/api/cli/loans", LoanAsk { owner: "me", want, ttl_ms: 600_000 })?
+    let loan = me.post<LoanView, LoanAsk>("/api/cli/loans", LoanAsk { owner: "me", task: "Check the app", want, ttl_ms: 600_000 })?
     h.settle()
     me.get<LoanView>("/api/cli/loans/${loan.id}")?
 }
@@ -221,7 +221,7 @@ test "an emulator is made for its loan and deleted with it" {
         provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             h.settle()
             assert me.get<FleetView>("/api/cli/fleet")?.machines[0].emulators == "up to 1 at once, Android 17"
-            assert refusal(as_user("cloud"), .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000,\"want\":{\"emulator\":\"17\"}}") == "outside"
+            assert refusal(as_user("cloud"), .Post, "/api/cli/loans", "{\"owner\":\"x\",\"task\":\"Check the app\",\"ttl_ms\":60000,\"want\":{\"emulator\":\"17\"}}") == "outside"
             let loan = h.borrow(me, Want { emulator: "17" })?
             assert loan.state is .Active && loan.phone == "emulator-17"
             // The first loan of a version boots it once to save its state, and then starts a copy.
@@ -391,7 +391,7 @@ test "a borrower from outside only gets a phone kept off the home network" {
         provide { Bell.None, Api(move api, feeds.share(), place_in("$home/state")), http.Call.Loopback } {
             let _ = as_user("laptop").post<Done, PhoneAsk>("/api/cli/phones", PhoneAsk { serial: "S7", name: "seven" })?
             h.settle()
-            assert refusal(me, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"ttl_ms\":60000}") == "no_match"
+            assert refusal(me, .Post, "/api/cli/loans", "{\"owner\":\"x\",\"task\":\"Check the app\",\"ttl_ms\":60000}") == "no_match"
             let seen = me.get<FleetView>("/api/cli/fleet")?
             assert seen.phones.is_empty() && seen.machines.is_empty() && seen.new_phones.is_empty()
             assert refusal(me, .Post, "/api/cli/phones", "{\"serial\":\"S8\",\"name\":\"mine\"}") == "outside"

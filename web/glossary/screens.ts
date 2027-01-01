@@ -10,52 +10,52 @@ export const screens: readonly IScreenRecord[] = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "P01",
-        "x": 16,
-        "y": 509,
-        "width": 300,
-        "height": 276
+        "x": 24,
+        "y": 205,
+        "width": 275,
+        "height": 583
       },
       {
         "code": "P04",
-        "x": 141,
-        "y": 583,
-        "width": 162,
-        "height": 86
+        "x": 25,
+        "y": 697,
+        "width": 273,
+        "height": 90
       },
       {
         "code": "P06",
-        "x": 16,
-        "y": 421,
-        "width": 1248,
-        "height": 73
+        "x": 24,
+        "y": 125,
+        "width": 856,
+        "height": 64
       }
     ]
   },
@@ -67,38 +67,38 @@ export const screens: readonly IScreenRecord[] = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "L01",
-        "x": 16,
-        "y": 448,
-        "width": 1248,
-        "height": 86
+        "x": 25,
+        "y": 122,
+        "width": 854,
+        "height": 88
       }
     ]
   },
@@ -140,16 +140,16 @@ export const screens: readonly IScreenRecord[] = [
       {
         "code": "L03",
         "x": 657,
-        "y": 91,
+        "y": 97,
         "width": 606,
-        "height": 118
+        "height": 176
       },
       {
         "code": "L04",
-        "x": 657,
-        "y": 337,
-        "width": 606,
-        "height": 110
+        "x": 684,
+        "y": 404,
+        "width": 579,
+        "height": 114
       },
       {
         "code": "L06",
@@ -168,45 +168,45 @@ export const screens: readonly IScreenRecord[] = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "A01",
-        "x": 16,
-        "y": 448,
-        "width": 1248,
-        "height": 65
+        "x": 25,
+        "y": 122,
+        "width": 854,
+        "height": 63
       },
       {
         "code": "A02",
-        "x": 16,
-        "y": 594,
-        "width": 1248,
-        "height": 65
+        "x": 25,
+        "y": 301,
+        "width": 854,
+        "height": 63
       }
     ]
   }

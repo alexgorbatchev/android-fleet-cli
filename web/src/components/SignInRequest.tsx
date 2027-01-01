@@ -1,18 +1,21 @@
 import { useState, type ReactElement } from "react";
 import { CheckIcon, CloudIcon, KeyRoundIcon, XIcon } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle, Button, RelativeTime, Stack, Text } from "@alexgorbatchev/shadcn";
+import { Button, RelativeTime, Text } from "@alexgorbatchev/shadcn";
 import { RequestError } from "../lib/RequestError";
 import type { ISignIn } from "../types";
 import { useFleetActions } from "../hooks/useFleetActions";
+import { RequestCard } from "./RequestCard";
 
 interface ISignInRequestProps {
   signIn: ISignIn;
   /** Whether any phone is kept off the home network, which is all a cloud agent may borrow. */
   hasIsolatedPhone: boolean;
+  /** Its link opened the page, so the owner came to answer it. */
+  isLinked?: boolean;
 }
 
 /** Somebody who wants to use the fleet and needs the owner's word. */
-export function SignInRequest({ signIn, hasIsolatedPhone }: ISignInRequestProps): ReactElement {
+export function SignInRequest({ signIn, hasIsolatedPhone, isLinked }: ISignInRequestProps): ReactElement {
   const { change } = useFleetActions();
   const [error, setError] = useState<string>();
   const [isBusy, setIsBusy] = useState(false);
@@ -28,22 +31,13 @@ export function SignInRequest({ signIn, hasIsolatedPhone }: ISignInRequestProps)
     }
   };
   return (
-    <Alert variant="info" role="group" aria-label={`Sign-in of ${name}`} data-testid="SignInRequest">
-      <KeyRoundIcon aria-hidden="true" />
-      <AlertTitle>{isHost ? `${name} wants to lend its phones` : `${name} wants to borrow phones`}</AlertTitle>
-      <AlertDescription>
-        <Stack gap="control">
-          <Text render={<span />} size="sm">
-            Its code is <strong>{code}</strong>, sent <RelativeTime value={createdAt} />. Only approve it if {name}{" "}
-            shows you the same code.
-          </Text>
-          {!isHost && (
-            <Text render={<span />} size="sm">
-              Your own machine may borrow every phone. A cloud agent may only borrow phones that cannot reach your home
-              network{hasIsolatedPhone ? "." : ", and you have none like that yet."}
-            </Text>
-          )}
-          <Stack direction="horizontal" gap="control" wrap>
+    <div role="group" aria-label={`Sign-in of ${name}`} data-testid="SignInRequest">
+      <RequestCard
+        title={isHost ? `${name} wants to lend its phones` : `${name} wants to borrow phones`}
+        icon={KeyRoundIcon}
+        isExpected={isLinked}
+        actions={
+          <>
             <Button disabled={isBusy} onClick={() => void answer(true, false)}>
               <CheckIcon aria-hidden="true" data-icon="inline-start" />
               {isHost ? "Approve" : "Approve as my machine"}
@@ -58,14 +52,24 @@ export function SignInRequest({ signIn, hasIsolatedPhone }: ISignInRequestProps)
               <XIcon aria-hidden="true" data-icon="inline-start" />
               Refuse
             </Button>
-          </Stack>
-          {error && (
-            <Text size="sm" tone="destructive" role="alert">
-              {error}
-            </Text>
-          )}
-        </Stack>
-      </AlertDescription>
-    </Alert>
+          </>
+        }
+        error={error}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-sm bg-secondary px-3 py-2">
+          <strong className="text-lg tracking-widest">{code}</strong>
+          <Text render={<span />} size="sm" tone="muted">
+            sent <RelativeTime value={createdAt} />
+          </Text>
+        </div>
+        <Text size="sm">Only approve it if {name} shows you the same code.</Text>
+        {!isHost && (
+          <Text size="sm" tone="muted">
+            Your own machine may borrow every phone. A cloud agent may only borrow phones that cannot reach your home
+            network{hasIsolatedPhone ? "." : ", and you have none like that yet."}
+          </Text>
+        )}
+      </RequestCard>
+    </div>
   );
 }

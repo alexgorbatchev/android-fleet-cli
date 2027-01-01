@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { PlusIcon, SmartphoneIcon } from "lucide-react";
-import { Button, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@alexgorbatchev/shadcn";
+import { Button, Text } from "@alexgorbatchev/shadcn";
 import type { INewPhone } from "../types";
 import { Command } from "./Command";
 import { PhoneNameDialog } from "./PhoneNameDialog";
@@ -16,21 +16,23 @@ export function NewPhoneItem({ phone }: INewPhoneItemProps): ReactElement {
   const [isNaming, setIsNaming] = useState(false);
   const label = phone.model || phone.serial;
   return (
-    <Item variant="outline" data-testid="NewPhoneItem">
-      <ItemMedia variant="icon">
-        <SmartphoneIcon aria-hidden="true" />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle wrap>New phone: {label}</ItemTitle>
-        <ItemDescription wrap>{describe(phone)}</ItemDescription>
-      </ItemContent>
+    <div
+      className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-input bg-card p-3 sm:px-4"
+      data-testid="NewPhoneItem"
+    >
+      <div className="min-w-[12rem] flex-1">
+        <Text weight="medium" iconLine="text" startEnhancer={<SmartphoneIcon aria-hidden="true" size={16} />}>
+          New phone: {label}
+        </Text>
+        <Text size="sm" tone="muted">
+          {describe(phone)}
+        </Text>
+      </div>
       {phone.link === "online" && (
-        <ItemActions>
-          <Button onClick={() => setIsNaming(true)}>
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            Add to fleet
-          </Button>
-        </ItemActions>
+        <Button onClick={() => setIsNaming(true)}>
+          <PlusIcon aria-hidden="true" data-icon="inline-start" />
+          Add to fleet
+        </Button>
       )}
       {isNaming && (
         <PhoneNameDialog
@@ -41,7 +43,7 @@ export function NewPhoneItem({ phone }: INewPhoneItemProps): ReactElement {
           onClose={() => setIsNaming(false)}
         />
       )}
-    </Item>
+    </div>
   );
 }
 

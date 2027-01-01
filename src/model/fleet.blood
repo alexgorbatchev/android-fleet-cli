@@ -162,12 +162,40 @@ pub fn Fleet.remove_phone(mut f: Fleet, key: str) fails { Refused } {
     let _ = f.phones.remove(i) ?? return
 }
 
+/// The purpose recorded with a loan, on one line for both the web and the command line.
+pub fn clean_task(text: str) -> str fails { Refused } {
+    let task = text.trim()
+    if task.is_empty() { fail refused(400, "no_task", "Say why you need the phone.") }
+    if std.text.char_count(task) > 200 { fail refused(400, "long_task", "Describe the task in at most 200 characters.") }
+    if !one_line(task) { fail refused(400, "bad_task", "Describe the task on one line.") }
+    task
+}
+
+/// A work reference is optional unless the borrower’s CLI is configured to require it.
+pub fn clean_reference(text: str) -> str fails { Refused } {
+    let reference = text.trim()
+    if std.text.char_count(reference) > 512 || !one_line(reference) {
+        fail refused(400, "bad_ref", "Give the work reference on one line, in at most 512 characters.")
+    }
+    reference
+}
+
+fn one_line(text: str) -> bool {
+    for c in text.chars() {
+        let n: u32 = c
+        if n < 32 || (n >= 127 && n <= 159) || n == 8232 || n == 8233 { return false }
+    }
+    true
+}
+
 /// Queues a request for a phone. It is refused at once when no phone in the fleet could ever
 /// satisfy it, so a borrower never waits for something that cannot happen.
-pub fn Fleet.request(mut f: Fleet, id: str, owner: str, task: str, move want: Want, ttl_ms: u64, move ask: Option<Ask>, now: u64, access: str = "") fails { Refused } {
+pub fn Fleet.request(mut f: Fleet, id: str, owner: str, task: str, move want: Want, ttl_ms: u64, move ask: Option<Ask>, now: u64, access: str = "", reference: str = "") fails { Refused } {
+    let clean_reason = clean_task(task)?
+    let clean_ref = clean_reference(reference)?
     if want.emulator.len() > 0 { f.check_emulator(want)? } else { f.check_phones(want)? }
     if ask is .Some(a) { check_ask(a)? }
-    f.loans.push(Loan { id: id.clone(), owner: owner.clone(), access: access.clone(), task: task.clone(), want, ttl_ms, limit_ms: LOAN_LIMIT_MS, ask, created_at: now, renewed_at: now })
+    f.loans.push(Loan { id: id.clone(), owner: owner.clone(), access: access.clone(), task: clean_reason, reference: clean_ref, want, ttl_ms, limit_ms: LOAN_LIMIT_MS, ask, created_at: now, renewed_at: now })
     f.grant(now)
 }
 
@@ -321,7 +349,11 @@ pub fn Fleet.renew(mut f: Fleet, id: str, now: u64) fails { Refused } {
 
 /// Hands a phone to the owner as it is, ending the loan that has it. A free phone gets a loan of its
 /// own, named `id`, so that it is cleaned afterwards like any other.
-pub fn Fleet.take_over(mut f: Fleet, key: str, id: str, now: u64) fails { Refused } {
+pub fn Fleet.take_over(mut f: Fleet, key: str, id: str, now: u64, viewer: str, purpose: PhoneUse) fails { Refused } {
+    let owner = viewer.trim()
+    if owner.is_empty() { fail refused(400, "missing_holder", "Sign in before using a phone.") }
+    let task = clean_task(purpose.task)?
+    let reference = clean_reference(purpose.reference)?
     let p = need_phone(f, key)?
     let phone = f.phones[p].clone()
     if !(phone.link is .Online) { fail refused(409, "not_connected", "${phone.name} is not connected.") }
@@ -332,13 +364,16 @@ pub fn Fleet.take_over(mut f: Fleet, key: str, id: str, now: u64) fails { Refuse
             stop_jobs(mut f.loans[i], true, now)
             f.loans[i].reason = TAKEN.clone()
             f.loans[i].taken_at = now
+            f.loans[i].taken_by = owner
+            f.loans[i].taken_task = task
+            f.loans[i].taken_reference = reference
             f.loans[i].renewed_at = now
             f.loans[i].ttl_ms = HANDS_OFF_MS
         },
         .None => {
             f.phones[p].used_at = now
             let l = Loan {
-                id: id.clone(), owner: "Owner", task: "", want: Want { phone: phone.name.clone() }, ttl_ms: HANDS_OFF_MS, limit_ms: LOAN_MAX_MS,
+                id: id.clone(), owner, task, reference, want: Want { phone: phone.name.clone() }, ttl_ms: HANDS_OFF_MS, limit_ms: LOAN_MAX_MS,
                 state: .Preparing, phone: phone.serial.clone(), created_at: now, granted_at: now, renewed_at: now, taken_at: now,
             }
             let _ = push_job(mut l, "Prepare the phone", .Prepare, PREPARE_TIMEOUT_MS, now)

@@ -1,17 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { LogOutIcon, Trash2Icon, type LucideIcon } from "lucide-react";
-import {
-  Button,
-  ConfirmationDialog,
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-  RelativeTime,
-  Text,
-} from "@alexgorbatchev/shadcn";
+import { Button, ConfirmationDialog, RelativeTime, Text } from "@alexgorbatchev/shadcn";
 import { RequestError } from "../lib/RequestError";
 import type { IAccess } from "../types";
 import { useFleetActions } from "../hooks/useFleetActions";
@@ -31,13 +20,13 @@ export function AccessItem({ access, icon: Icon, description, problem, usedAt }:
   const ActionIcon = access.key ? Trash2Icon : LogOutIcon;
   const action = access.key ? "Cancel key" : "Remove access";
   return (
-    <Item variant="outline" size="sm" data-testid="AccessItem">
-      <ItemMedia variant="icon">
-        <Icon aria-hidden="true" />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle wrap>{access.name}</ItemTitle>
-        <ItemDescription wrap>
+    <div className="flex flex-wrap items-start gap-3 px-3 py-3 sm:px-4" data-testid="AccessItem">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-secondary text-muted-foreground">
+        <Icon aria-hidden="true" size={16} />
+      </span>
+      <div className="min-w-[11rem] flex-1">
+        <Text weight="medium">{access.name}</Text>
+        <Text size="sm" tone="muted">
           {description}
           {usedAt !== undefined && (
             <>
@@ -45,14 +34,15 @@ export function AccessItem({ access, icon: Icon, description, problem, usedAt }:
               {usedAt > 0 && <RelativeTime value={usedAt} />}
             </>
           )}
-        </ItemDescription>
+        </Text>
         {problem && (
           <Text size="sm" tone="warning">
             {problem}
           </Text>
         )}
-      </ItemContent>
-      <ItemActions>
+      </div>
+      <div className="ms-12 sm:ms-0 sm:self-center">
+        {" "}
         <Button
           variant="outline"
           size="sm"
@@ -62,7 +52,7 @@ export function AccessItem({ access, icon: Icon, description, problem, usedAt }:
           <ActionIcon aria-hidden="true" data-icon="inline-start" />
           {action}
         </Button>
-      </ItemActions>
+      </div>
       <ConfirmationDialog
         open={isRemoving}
         onOpenChange={setIsRemoving}
@@ -77,6 +67,6 @@ export function AccessItem({ access, icon: Icon, description, problem, usedAt }:
         onConfirm={() => change((api) => api.removeAccess(access.id))}
         renderError={RequestError.messageOf}
       />
-    </Item>
+    </div>
   );
 }

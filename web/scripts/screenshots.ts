@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
+import type { IFleet } from "../src/types";
 import { startDemo } from "./startDemo";
 
 type Scene = [name: string, open: (page: Page) => Promise<void>];
@@ -11,18 +12,34 @@ async function watch(page: Page): Promise<void> {
 
 const SCENES: Scene[] = [
   ["phones", async () => undefined],
+  ["theme", (page) => page.getByRole("button", { name: "Color theme" }).click()],
+  ["phone-menu", (page) => page.getByRole("button", { name: "Actions for pixel-7a" }).click()],
   ["live", watch],
+  [
+    "take-over",
+    async (page) => {
+      await watch(page);
+      await page.getByRole("button", { name: "Take over" }).click();
+      await page.getByLabel("Reason", { exact: true }).fill("Reproduce a map rendering bug");
+    },
+  ],
   [
     "in-hand",
     async (page) => {
       // Only this page believes it, so that the other pictures stay as they are.
       await page.route("**/api/fleet", async (route) => {
         const response = await route.fetch();
-        const text = await response.text();
-        await route.fulfill({
-          response,
-          body: text.replaceAll('"taken":false', '"taken":true').replaceAll("On loan", "Used by the owner"),
-        });
+        const fleet = (await response.json()) as IFleet;
+        const loan = fleet.loans.find(({ id }) => id === "demo-run");
+        if (!loan) throw new Error("The demo is missing its Pixel 7a loan");
+        loan.taken = true;
+        loan.taken_by = "Riley";
+        loan.taken_task = "Reproduce a map rendering bug";
+        loan.taken_reference = "MAP-76";
+        loan.status = "Used by the owner";
+        const phone = fleet.phones.find(({ loan: id }) => id === loan.id);
+        if (phone) phone.status = loan.status;
+        await route.fulfill({ response, json: fleet });
       });
       await watch(page);
       await page.getByRole("button", { name: "Finish" }).waitFor();
@@ -76,7 +93,7 @@ try {
         await page.waitForTimeout(400);
         await page.screenshot({
           path: `${directory}/${scene}-${look}.png`,
-          fullPage: ["phones", "loans", "access"].includes(scene),
+          fullPage: !options.isMobile && ["phones", "loans", "access"].includes(scene),
         });
         await page.close();
       }

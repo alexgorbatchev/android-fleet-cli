@@ -14,26 +14,23 @@ var entries = [
   {
     code: "G01",
     name: "Page title",
-    description: "The name of the page with one line about what it is for, above everything else.",
-    adjustments: [["Extra facts", "Only a title and a line now; it could count free phones or waiting agents."]],
+    description: "The fleet name and mark, in the header that stays in view while you scroll.",
+    adjustments: [["Placement", "Stays visible at the top as the page scrolls."]],
     keywords: "header heading top"
   },
   {
     code: "G02",
     name: "Sections",
-    description: "Switches between Phones, Loans and Access. The requests that wait for you stay above it.",
-    adjustments: [
-      ["Placement", "Under the requests now; it could stay at the top of the window while you scroll."],
-      ["Counts", "Names only now; each could show how many entries it holds."]
-    ],
+    description: "Switches between Phones, Loans and Access. Loans shows how many are current or waiting.",
+    adjustments: [["Counts", "Only Loans has a count."]],
     keywords: "tabs navigation switch menu"
   },
   {
     code: "G03",
     name: "Theme switch",
-    description: "Chooses a light or dark page, or follows the device. At the very bottom.",
-    adjustments: [["Placement", "Below everything now; it could sit beside the page title."]],
-    keywords: "dark mode light appearance footer"
+    description: "Chooses a light or dark page, or follows the device. Open it in the header.",
+    adjustments: [["Preference", "The browser remembers your choice."]],
+    keywords: "dark mode light appearance menu"
   },
   {
     code: "G04",
@@ -43,11 +40,18 @@ var entries = [
     keywords: "error offline not responding retry stale"
   },
   {
+    code: "G05",
+    name: "Mobile navigation",
+    description: "Switches sections from the bottom of the window on narrow screens.",
+    adjustments: [["Placement", "Moves to the header when the screen is wider."]],
+    keywords: "bottom bar tabs mobile navigation"
+  },
+  {
     code: "R01",
     name: "Sign-in request",
     description: "Someone wants to use the fleet and waits for your answer. Compare its code with the one the computer shows before approving.",
     adjustments: [
-      ["Code", "Inside the sentence now; it could stand alone in large type for comparing."],
+      ["Code", "Shown on its own for comparison."],
       ["Choices", "Both kinds of approval show now; the cloud one could hide until a phone is off your home network."]
     ],
     keywords: "approve login code access cloud agent machine refuse notice"
@@ -67,6 +71,13 @@ var entries = [
     keywords: "warning old link stale code"
   },
   {
+    code: "R04",
+    name: "Folded request",
+    description: "On narrow screens, tap a request to see its details and answer it. A direct sign-in link opens its request.",
+    adjustments: [["Direct link", "A sign-in link keeps its request open when you arrive."]],
+    keywords: "pending mobile expand approval"
+  },
+  {
     code: "P01",
     name: "Phone card",
     description: "One phone with its last picture, state, model, battery and computer. Every phone in the fleet has one, and so does an emulator while it is on loan.",
@@ -80,9 +91,9 @@ var entries = [
   {
     code: "P02",
     name: "Phone picture",
-    description: "The last picture of the phone's screen, in the shape of that screen. Without one, a phone icon shows. While the phone is connected, it carries a play sign and opens the live view.",
+    description: "The last picture of the phone’s screen, in a frame. A connected phone offers Watch to open the live view.",
     adjustments: [
-      ["Size", "Beside the text now; it could be larger so that the screen can be read."],
+      ["Size", "Above the text on wide cards and beside it on narrow cards."],
       ["Age", "Not shown now; the card could say when the picture was taken."]
     ],
     keywords: "screenshot preview thumbnail screen image"
@@ -97,7 +108,7 @@ var entries = [
   {
     code: "P04",
     name: "Current loan on a phone",
-    description: "What a lent phone is used for, by whom, and when it is due back. Its link opens the loan.",
+    description: "Who has the phone, why, and their work reference if supplied. Its link opens the loan.",
     adjustments: [["Ending", "Only inside the loan now; the card could end it directly."]],
     keywords: "borrower task due back show loan link"
   },
@@ -159,8 +170,8 @@ var entries = [
   {
     code: "P12",
     name: "Take over",
-    description: "Hands you the phone as it is. The confirmation names the borrower whose loan will end. A free phone offers Use this phone instead.",
-    adjustments: [["Question", "Asks once more before it ends an agent's loan; it could act at once."]],
+    description: "Opens the form to take the phone as it is. A free phone offers Use this phone.",
+    adjustments: [["Reason", "Everyone entering a loan from the live view must give a reason."]],
     keywords: "use phone control end loan hand"
   },
   {
@@ -202,9 +213,30 @@ var entries = [
     keywords: "alert error gesture command failed"
   },
   {
+    code: "P18",
+    name: "Phone counts",
+    description: "Shows at a glance how many phones are ready, in use, or unavailable.",
+    adjustments: [["States", "Only states with phones are shown."]],
+    keywords: "dashboard fleet status counts ready busy offline"
+  },
+  {
+    code: "P19",
+    name: "Phone use form",
+    description: "Requires a reason before you take or use a phone. You can add a thread link, issue link, or ticket number.",
+    adjustments: [["Reference", "Optional in the web form."]],
+    keywords: "takeover reason work reference form"
+  },
+  {
+    code: "P20",
+    name: "Current holder in live view",
+    description: "On wide screens, shows the holder, reason and work reference next to the picture.",
+    adjustments: [["Placement", "On narrow screens, tap the holder’s name to see the details."]],
+    keywords: "live screen borrower owner task reference"
+  },
+  {
     code: "L01",
     name: "Loan row",
-    description: "One loan with its task, state, borrower and phone. Current loans come first under Now, finished ones under Earlier.",
+    description: "One loan with its task, state, borrower and phone picture. Current loans come first under Now, finished ones under Earlier.",
     adjustments: [
       ["Density", "Three lines each now; finished loans could take one."],
       ["Test results", "Inside the loan now; the row could say how many tests passed."]
@@ -221,7 +253,7 @@ var entries = [
   {
     code: "L03",
     name: "Loan facts",
-    description: "Who borrowed which phone, what it had to have, and when it is due back.",
+    description: "Who borrowed the phone and why, who took it over, what it had to have, and when it is due back.",
     adjustments: [["Time left", "Says when it is due now; it could show the time used as a bar."]],
     keywords: "borrower needs requested due back summary"
   },
@@ -282,52 +314,52 @@ var screens = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "P01",
-        "x": 16,
-        "y": 509,
-        "width": 300,
-        "height": 276
+        "x": 24,
+        "y": 205,
+        "width": 275,
+        "height": 583
       },
       {
         "code": "P04",
-        "x": 141,
-        "y": 583,
-        "width": 162,
-        "height": 86
+        "x": 25,
+        "y": 697,
+        "width": 273,
+        "height": 90
       },
       {
         "code": "P06",
-        "x": 16,
-        "y": 421,
-        "width": 1248,
-        "height": 73
+        "x": 24,
+        "y": 125,
+        "width": 856,
+        "height": 64
       }
     ]
   },
@@ -339,38 +371,38 @@ var screens = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "L01",
-        "x": 16,
-        "y": 448,
-        "width": 1248,
-        "height": 86
+        "x": 25,
+        "y": 122,
+        "width": 854,
+        "height": 88
       }
     ]
   },
@@ -412,16 +444,16 @@ var screens = [
       {
         "code": "L03",
         "x": 657,
-        "y": 91,
+        "y": 97,
         "width": 606,
-        "height": 118
+        "height": 176
       },
       {
         "code": "L04",
-        "x": 657,
-        "y": 337,
-        "width": 606,
-        "height": 110
+        "x": 684,
+        "y": 404,
+        "width": 579,
+        "height": 114
       },
       {
         "code": "L06",
@@ -440,45 +472,45 @@ var screens = [
     "parts": [
       {
         "code": "G01",
-        "x": 16,
-        "y": 16,
-        "width": 1248,
-        "height": 49
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 57
       },
       {
         "code": "G02",
-        "x": 16,
-        "y": 377,
-        "width": 179,
-        "height": 28
+        "x": 208,
+        "y": 0,
+        "width": 325,
+        "height": 56
       },
       {
         "code": "R01",
-        "x": 16,
-        "y": 97,
-        "width": 1248,
-        "height": 127
+        "x": 904,
+        "y": 121,
+        "width": 352,
+        "height": 307
       },
       {
         "code": "R02",
-        "x": 16,
-        "y": 241,
-        "width": 1248,
-        "height": 104
+        "x": 904,
+        "y": 440,
+        "width": 352,
+        "height": 181
       },
       {
         "code": "A01",
-        "x": 16,
-        "y": 448,
-        "width": 1248,
-        "height": 65
+        "x": 25,
+        "y": 122,
+        "width": 854,
+        "height": 63
       },
       {
         "code": "A02",
-        "x": 16,
-        "y": 594,
-        "width": 1248,
-        "height": 65
+        "x": 25,
+        "y": 301,
+        "width": 854,
+        "height": 63
       }
     ]
   }

@@ -3,10 +3,6 @@ import { CircleStopIcon } from "lucide-react";
 import {
   Button,
   ConfirmationDialog,
-  DescriptionDetails,
-  DescriptionList,
-  DescriptionListItem,
-  DescriptionTerm,
   RelativeTime,
   Separator,
   Sheet,
@@ -15,12 +11,12 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  Stack,
 } from "@alexgorbatchev/shadcn";
 import { formatSpan } from "../lib/formatUtils";
 import { RequestError } from "../lib/RequestError";
 import type { ILoan } from "../types";
 import { LoanSteps } from "./LoanSteps";
+import { Reference } from "./Reference";
 import { ScrollBody } from "./ScrollBody";
 import { ToneLabel } from "./ToneLabel";
 import { useFleetActions } from "../hooks/useFleetActions";
@@ -40,6 +36,14 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
   const texts = textsOf(loan);
   const facts = [
     { term: "Borrower", details: loan.owner },
+    loan.task !== "" && { term: "Reason", details: loan.task },
+    Boolean(loan.reference) && { term: "Reference", details: <Reference text={loan.reference ?? ""} /> },
+    Boolean(loan.taken_by) && { term: "Taken over by", details: loan.taken_by },
+    Boolean(loan.taken_task) && { term: "Takeover reason", details: loan.taken_task },
+    Boolean(loan.taken_reference) && {
+      term: "Takeover reference",
+      details: <Reference text={loan.taken_reference ?? ""} />,
+    },
     { term: "Phone", details: loan.phone || "None yet" },
     { term: "Needs", details: loan.wants },
     { term: "Requested", details: <RelativeTime value={loan.created_at} /> },
@@ -53,21 +57,26 @@ export function LoanSheet({ loan, isOpen, onOpenChange }: ILoanSheetProps): Reac
         <SheetHeader>
           <SheetTitle>{loan.task || loan.owner}</SheetTitle>
           <SheetDescription render={<div />}>
-            <ToneLabel tone={loan.tone}>{loan.status}</ToneLabel>
+            <ToneLabel tone={loan.tone} variant="chip">
+              {loan.status}
+            </ToneLabel>
           </SheetDescription>
         </SheetHeader>
         <ScrollBody isPadded>
-          <Stack gap="section" data-testid="LoanSheet--body">
-            <DescriptionList orientation="aligned" aria-label="About this loan">
+          <div className="flex flex-col gap-6" data-testid="LoanSheet--body">
+            <dl
+              aria-label="About this loan"
+              className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-sm bg-secondary p-4 text-sm sm:grid-cols-3"
+            >
               {facts.map(({ term, details }) => (
-                <DescriptionListItem key={term}>
-                  <DescriptionTerm>{term}</DescriptionTerm>
-                  <DescriptionDetails>{details}</DescriptionDetails>
-                </DescriptionListItem>
+                <div key={term} className="min-w-0">
+                  <dt className="text-muted-foreground">{term}</dt>
+                  <dd className="font-medium wrap-anywhere">{details}</dd>
+                </div>
               ))}
-            </DescriptionList>
+            </dl>
             {!isWaiting && <LoanSteps loan={loan.id} />}
-          </Stack>
+          </div>
         </ScrollBody>
         {canEnd && (
           <div>

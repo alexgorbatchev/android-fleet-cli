@@ -57,6 +57,10 @@ export interface ILoan {
   id: string;
   owner: string;
   task: string;
+  reference?: string;
+  taken_by?: string;
+  taken_task?: string;
+  taken_reference?: string;
   status: string;
   tone: Tone;
   state: LoanState;
@@ -72,6 +76,11 @@ export interface ILoan {
   doing: string;
   /** The owner has the phone in their own hands. */
   taken: boolean;
+}
+
+export interface IPhoneUse {
+  task: string;
+  reference: string;
 }
 
 interface IAsk {
@@ -149,7 +158,7 @@ export interface IFleetApi {
   removePhone: (serial: string) => Promise<IFleet>;
   takePicture: (serial: string) => Promise<IFleet>;
   /** Hands a phone to the owner as it is. Ends the loan that has it. */
-  takeOver: (serial: string) => Promise<IFleet>;
+  takeOver: (serial: string, purpose: IPhoneUse) => Promise<IFleet>;
   sendGestures: (serial: string, gestures: IGesture[]) => Promise<void>;
   /** Everything the server says about a phone's screen until `signal` ends it. */
   watchPhone: (serial: string, signal: AbortSignal) => Promise<ByteStream>;

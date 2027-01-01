@@ -56,8 +56,8 @@ test "a loan walks from request to a cleaned phone" {
 
 test "two borrowers never hold one phone, and the second gets it only after cleanup" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "new" }, 1000, .None, 10)?
-    f.request("b", "you", "", Want { phone: "new" }, 1000, .None, 11)?
+    f.request("a", "me", "Check the app", Want { phone: "new" }, 1000, .None, 10)?
+    f.request("b", "you", "Check the app", Want { phone: "new" }, 1000, .None, 11)?
     assert loan(f, "b").state is .Waiting
     prepared(mut f, "a", 12)
     f.give_back("a", 13)?
@@ -70,24 +70,24 @@ test "two borrowers never hold one phone, and the second gets it only after clea
 
 test "an earlier request that needs a busy phone does not hold up a later one that does not" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "new" }, 1000, .None, 10)?
-    f.request("b", "me", "", Want { phone: "new" }, 1000, .None, 11)?
-    f.request("c", "me", "", Want {}, 1000, .None, 12)?
+    f.request("a", "me", "Check the app", Want { phone: "new" }, 1000, .None, 10)?
+    f.request("b", "me", "Check the app", Want { phone: "new" }, 1000, .None, 11)?
+    f.request("c", "me", "Check the app", Want {}, 1000, .None, 12)?
     assert loan(f, "b").state is .Waiting
     assert loan(f, "c").phone == "S1"
 }
 
 test "free phones take turns" {
     let f = two_phones()?
-    f.request("a", "me", "", Want {}, 1000, .None, 10)?
+    f.request("a", "me", "Check the app", Want {}, 1000, .None, 10)?
     assert loan(f, "a").phone == "S1"
-    f.request("b", "me", "", Want {}, 1000, .None, 11)?
+    f.request("b", "me", "Check the app", Want {}, 1000, .None, 11)?
     assert loan(f, "b").phone == "S2"
 }
 
 test "a borrower that goes silent loses the phone and its running job is stopped" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     prepared(mut f, "a", 20)
     let n = f.add_job("a", "Run", .Shell { script: "sleep 99" }, 5, 30)?
     let later = f.add_job("a", "Then", .Shell { script: "id" }, 5, 30)?
@@ -106,8 +106,8 @@ test "a borrower that goes silent loses the phone and its running job is stopped
 
 test "renewing keeps a loan, and a waiting request also expires" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "new" }, 100, .None, 10)?
-    f.request("b", "me", "", Want { phone: "new" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "new" }, 100, .None, 10)?
+    f.request("b", "me", "Check the app", Want { phone: "new" }, 100, .None, 10)?
     f.renew("a", 100)?
     f.tick(150)
     assert loan(f, "a").state is .Preparing
@@ -118,12 +118,12 @@ test "renewing keeps a loan, and a waiting request also expires" {
 
 test "a request nothing could satisfy is refused with the reason for every phone" {
     let f = two_phones()?
-    let r = try f.request("a", "me", "", Want { features: ["uwb"] }, 100, .None, 10)
+    let r = try f.request("a", "me", "Check the app", Want { features: ["uwb"] }, 100, .None, 10)
     let .Err(e) = r else { fail refused(500, "accepted", "") }
     assert e.code == "no_match"
     assert e.message == "No phone in the fleet matches: old has no uwb, new has no uwb."
     let empty = Fleet {}
-    assert code_of(try empty.request("a", "me", "", Want {}, 1, .None, 1)) == "no_phones"
+    assert code_of(try empty.request("a", "me", "Check the app", Want {}, 1, .None, 1)) == "no_phones"
 }
 
 test "requests match on every capability" {
@@ -166,7 +166,7 @@ test "a phone that is paused, hot, flat or unplugged is not lent" {
     p.paused = true
     assert p.unready() == .Some("paused")
     f.pause_phone("old", true)?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     assert loan(f, "a").state is .Waiting
     f.pause_phone("old", false)?
     f.tick(11)
@@ -175,7 +175,7 @@ test "a phone that is paused, hot, flat or unplugged is not lent" {
 
 test "a phone that cannot be prepared is set aside and the borrower gets another" {
     let f = two_phones()?
-    f.request("a", "me", "", Want {}, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want {}, 100, .None, 10)?
     let .Some(t) = f.take("box", 11) else { fail refused(500, "none", "") }
     f.finish("a", t.n, "box", Outcome { error: "device offline" }, 12)
     assert f.phones[0].trouble == "It could not be prepared: device offline"
@@ -188,7 +188,7 @@ test "a phone that cannot be prepared is set aside and the borrower gets another
 
 test "cleanup is retried, then the phone is set aside" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100_000, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100_000, .None, 10)?
     prepared(mut f, "a", 11)
     f.give_back("a", 12)?
     let now: u64 = 20
@@ -207,7 +207,7 @@ test "cleanup is retried, then the phone is set aside" {
 
 test "an unplugged phone is cleaned when it comes back, not before" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     prepared(mut f, "a", 11)
     let _ = f.see("box", [], [], 12)
     f.give_back("a", 13)?
@@ -219,7 +219,7 @@ test "an unplugged phone is cleaned when it comes back, not before" {
 
 test "a server restart keeps running jobs, and a machine that forgot one says so" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     prepared(mut f, "a", 11)
     let n = f.add_job("a", "Run", .Shell { script: "id" }, 5, 12)?
     let _ = f.take("box", 13)
@@ -241,8 +241,8 @@ test "a server restart keeps running jobs, and a machine that forgot one says so
 test "a loan ends at its limit unless the owner approves a longer one" {
     let f = two_phones()?
     let hour: u64 = 3_600_000
-    f.request("a", "me", "", Want { phone: "old" }, 100_000_000, .None, 10)?
-    f.request("b", "me", "", Want { phone: "new" }, 100_000_000, .Some(Ask { ms: hour, why: "soak test" }), 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100_000_000, .None, 10)?
+    f.request("b", "me", "Check the app", Want { phone: "new" }, 100_000_000, .Some(Ask { ms: hour, why: "soak test" }), 10)?
     prepared(mut f, "a", 11)
     prepared(mut f, "b", 11)
     f.answer_ask("b", true)?
@@ -258,7 +258,7 @@ test "a loan ends at its limit unless the owner approves a longer one" {
 
 test "asking for more time needs a reason and a sensible length, and may be refused" {
     let f = two_phones()?
-    f.request("a", "me", "", Want {}, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want {}, 100, .None, 10)?
     assert code_of(try f.answer_ask("a", true)) == "nothing_asked"
     assert code_of(try f.ask_longer("a", Ask { ms: 5, why: "x" })) == "bad_length"
     assert code_of(try f.ask_longer("a", Ask { ms: LOAN_MAX_MS + 1, why: "x" })) == "bad_length"
@@ -271,7 +271,7 @@ test "asking for more time needs a reason and a sensible length, and may be refu
 
 test "unplugging a phone ends its loan after a grace period, and it is cleaned when it returns anywhere" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 1_000_000, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 1_000_000, .None, 10)?
     prepared(mut f, "a", 11)
     let _ = f.see("box", [online("S2")], [], 12)
     f.tick(1000)
@@ -290,7 +290,7 @@ test "unplugging a phone ends its loan after a grace period, and it is cleaned w
 
 test "a silent machine takes its phones and jobs with it, and its late report is ignored" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 1_000_000, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 1_000_000, .None, 10)?
     prepared(mut f, "a", 11)
     let n = f.add_job("a", "Run", .Shell { script: "id" }, 5, 12)?
     let _ = f.take("box", 13)
@@ -304,16 +304,16 @@ test "a silent machine takes its phones and jobs with it, and its late report is
 
 test "borrowers from outside only get phones kept off the home network" {
     let f = two_phones()?
-    let r = try f.request("a", "me", "", Want { isolated: true }, 100, .None, 10)
+    let r = try f.request("a", "me", "Check the app", Want { isolated: true }, 100, .None, 10)
     assert r is .Err(_)
     f.set_isolated("S2", true)
-    f.request("a", "me", "", Want { isolated: true }, 100, .None, 11)?
+    f.request("a", "me", "Check the app", Want { isolated: true }, 100, .None, 11)?
     assert loan(f, "a").phone == "S2"
 }
 
 test "one job can be stopped without ending the loan" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     assert code_of(try f.stop_job("a", 0, 10)) == "not_yours"
     prepared(mut f, "a", 11)
     let run = f.add_job("a", "Run", .Shell { script: "id" }, 5, 12)?
@@ -335,7 +335,7 @@ test "phone names are checked and unique, and a phone on loan stays" {
     assert code_of(try f.rename_phone("old", "new")) == "name_taken"
     f.rename_phone("old", "pixel-3a")?
     assert f.phones[0].name == "pixel-3a"
-    f.request("a", "me", "", Want { phone: "pixel-3a" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "pixel-3a" }, 100, .None, 10)?
     assert code_of(try f.remove_phone("pixel-3a")) == "phone_in_use"
     f.remove_phone("new")?
     assert f.phones.len() == 1
@@ -344,8 +344,8 @@ test "phone names are checked and unique, and a phone on loan stays" {
 
 test "work is refused before a phone is assigned and after the loan ends" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "old" }, 100, .None, 10)?
-    f.request("b", "me", "", Want { phone: "old" }, 100, .None, 10)?
+    f.request("a", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
+    f.request("b", "me", "Check the app", Want { phone: "old" }, 100, .None, 10)?
     let early = try f.add_job("b", "x", .Screenshot, 5, 11)
     assert early is .Err(_)
     f.give_back("b", 12)?
@@ -361,10 +361,10 @@ test "only recent history is kept" {
     f.pause_phone("old", true)?
     f.pause_phone("new", true)?
     for i in 0u64..HISTORY + 5 {
-        f.request("l$i", "me", "", Want {}, 100, .None, i)?
+        f.request("l$i", "me", "Check the app", Want {}, 100, .None, i)?
         f.give_back("l$i", i)?
     }
-    f.request("live", "me", "", Want {}, 100_000, .None, 1)?
+    f.request("live", "me", "Check the app", Want {}, 100_000, .None, 1)?
     f.tick(2)
     assert f.loans.len() == HISTORY + 1
     assert f.loan_at("l4") is .None && f.loan_at("l5").is_some() && f.loan_at("live").is_some()
@@ -378,7 +378,7 @@ fn with_emulators() -> Fleet fails { Refused } {
 }
 
 fn ask_emulator(mut f: Fleet, id: str, now: u64) fails { Refused } {
-    f.request(id, "me", "", Want { emulator: "17" }, 1_000_000, .None, now)?
+    f.request(id, "me", "Check the app", Want { emulator: "17" }, 1_000_000, .None, now)?
 }
 
 test "an emulator is made for one loan and gone after it" {
@@ -417,9 +417,9 @@ test "emulators are capped, and a waiting request gets the next one" {
 test "an emulator is never a phone, and a phone never an emulator" {
     let f = with_emulators()?
     ask_emulator(mut f, "a", 10)?
-    f.request("p", "me", "", Want {}, 1_000_000, .None, 11)?
+    f.request("p", "me", "Check the app", Want {}, 1_000_000, .None, 11)?
     assert loan(f, "p").phone == "S1"
-    assert code_of(try f.request("n", "me", "", Want { phone: "emulator-17" }, 1000, .None, 12)) == "no_match"
+    assert code_of(try f.request("n", "me", "Check the app", Want { phone: "emulator-17" }, 1000, .None, 12)) == "no_match"
     assert code_of(try f.remove_phone("emulator-17")) == "emulator"
     assert code_of(try f.pause_phone("emulator-17", true)) == "emulator"
     assert code_of(try f.rename_phone("emulator-17", "x")) == "emulator"
@@ -427,11 +427,11 @@ test "an emulator is never a phone, and a phone never an emulator" {
 
 test "a request for an emulator nobody can start is refused with what there is" {
     let f = two_phones()?
-    assert (try f.request("a", "me", "", Want { emulator: "17" }, 1000, .None, 10)) is .Err(e) && e.message == "No machine offers emulators."
+    assert (try f.request("a", "me", "Check the app", Want { emulator: "17" }, 1000, .None, 10)) is .Err(e) && e.message == "No machine offers emulators."
     let _ = f.see_emulators("box", Offer { slots: 1, versions: ["17", "16"] }, [], 3)
-    assert (try f.request("a", "me", "", Want { emulator: "9" }, 1000, .None, 10)) is .Err(e) && e.message.contains("only 17, 16")
-    assert code_of(try f.request("a", "me", "", Want { emulator: "17", gpu: "Mali" }, 1000, .None, 10)) == "bad_want"
-    assert code_of(try f.request("a", "me", "", Want { emulator: "17", isolated: true }, 1000, .None, 10)) == "outside"
+    assert (try f.request("a", "me", "Check the app", Want { emulator: "9" }, 1000, .None, 10)) is .Err(e) && e.message.contains("only 17, 16")
+    assert code_of(try f.request("a", "me", "Check the app", Want { emulator: "17", gpu: "Mali" }, 1000, .None, 10)) == "bad_want"
+    assert code_of(try f.request("a", "me", "Check the app", Want { emulator: "17", isolated: true }, 1000, .None, 10)) == "outside"
 }
 
 test "an emulator that cannot start, or stops, ends its loan with the reason" {
@@ -453,13 +453,19 @@ test "an emulator that cannot start, or stops, ends its loan with the reason" {
 
 test "the owner takes a phone as it is, and it is cleaned when they are done" {
     let f = two_phones()?
-    f.request("a", "me", "", Want { phone: "new" }, 100, .None, 10, "laptop")?
+    f.request("a", "me", "Check the app", Want { phone: "new" }, 100, .None, 10, "laptop")?
     prepared(mut f, "a", 11)
     let run = f.add_job("a", "Run", .Shell { script: "sleep 99" }, 5, 12)?
     let later = f.add_job("a", "Then", .Shell { script: "id" }, 5, 12)?
     let _ = f.take("box", 13)
-    f.take_over("new", "o", 20)?
+    let purpose = PhoneUse { task: "  Check the display  ", reference: "  DEV-42  " }
+    assert code_of(try f.take_over("new", "o", 19, "Riley", PhoneUse { task: "  " })) == "no_task"
+    assert loan(f, "a").taken_by == "" && !f.stopping("a", run)
+    f.take_over("new", "o", 20, "Riley", purpose)?
     assert f.in_hand("S2") && !f.in_hand("S1") && loan(f, "a").state is .Active && loan(f, "a").reason == TAKEN
+    let taken = loan(f, "a")
+    assert taken.owner == "me" && taken.task == "Check the app"
+    assert taken.taken_by == "Riley" && taken.taken_task == "Check the display" && taken.taken_reference == "DEV-42"
     assert f.stopping("a", run) && loan(f, "a").jobs[later].state is .Done
     assert f.loan_at("o") is .None
     // The borrower can neither work with it, nor keep it, nor end the owner's time with it.
@@ -485,8 +491,10 @@ test "the owner takes a phone as it is, and it is cleaned when they are done" {
 test "the owner may take a free phone, even one that is not lent" {
     let f = two_phones()?
     f.pause_phone("old", true)?
-    f.take_over("old", "o", 10)?
-    f.take_over("old", "again", 11)?
+    let purpose = PhoneUse { task: "Look at setup" }
+    f.take_over("old", "o", 10, "Riley", purpose)?
+    f.take_over("old", "again", 11, "Another owner", PhoneUse { task: "Different reason" })?
+    assert loan(f, "o").owner == "Riley" && loan(f, "o").task == "Look at setup"
     assert f.loans.len() == 1 && loan(f, "o").state is .Preparing && f.in_hand("S1")
     let .Some(t) = f.take("box", 12) else { fail refused(500, "none", "") }
     f.finish("o", t.n, "box", Outcome { error: "it would not wake" }, 13)
@@ -497,8 +505,8 @@ test "the owner may take a free phone, even one that is not lent" {
     f.see("box", [online("S1"), online("S2")], [], 600_011)
     f.tick(600_011)
     assert loan(f, "o").state is .Cleaning && loan(f, "o").reason == "the owner left it for 10 minutes"
-    assert code_of(try f.take_over("old", "p", 600_012)) == "being_cleaned"
+    assert code_of(try f.take_over("old", "p", 600_012, "Riley", purpose)) == "being_cleaned"
     f.see("box", [online("S1")], [], 600_013)
-    assert code_of(try f.take_over("new", "p", 600_014)) == "not_connected"
-    assert code_of(try f.take_over("none", "p", 600_014)) == "no_such_phone"
+    assert code_of(try f.take_over("new", "p", 600_014, "Riley", purpose)) == "not_connected"
+    assert code_of(try f.take_over("none", "p", 600_014, "Riley", purpose)) == "no_such_phone"
 }

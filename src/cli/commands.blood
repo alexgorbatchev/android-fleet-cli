@@ -176,10 +176,15 @@ fn given(option: Option<str>) -> str { match option { .Some(text) => text.clone(
 fn title_of(script: str) -> str { script[..script.floor_char_boundary(std.num.min(script.len(), 200))].clone() }
 
 /// What a borrower asks for beyond the kind of phone.
-fn loan_ask(want: Want, owner: str, task: str, limit: Option<str>, why: Option<str>, ttl_ms: u64) -> LoanAsk needs { std.sys.Env } fails { Stop } {
+fn loan_ask(want: Want, owner: str, task_text: str, ref_text: str, limit: Option<str>, why: Option<str>, ttl_ms: u64) -> LoanAsk needs { std.sys.Env } fails { Stop } {
     let ask_ms: u64 = if limit is .Some(text) { parse_span(text)? } else { 0 }
     if ask_ms > 0 && why is .None { fail Stop { code: MISUSED, message: "Say why with --why, so that the owner can decide." } }
-    LoanAsk { owner: owner_label(owner), task: task.clone(), want: want.clone(), ttl_ms, ask_ms, why: given(why) }
+    let task = clean_task(task_text) catch { Refused { message, .. } => fail Stop { code: MISUSED, message: "$message Use --task." } }
+    let reference = clean_reference(ref_text) catch { Refused { message, .. } => fail Stop { code: MISUSED, message: "$message Use --ref." } }
+    if reference.is_empty() && std.sys.Env.var_non_empty("ANDROID_FLEET_REQUIRE_REF") == .Some("true") {
+        fail Stop { code: MISUSED, message: "Give a work reference with --ref, such as a T3 thread URL or an issue." }
+    }
+    LoanAsk { owner: owner_label(owner), task, reference, want: want.clone(), ttl_ms, ask_ms, why: given(why) }
 }
 
 fn create_loan(say: Say, s: Server, o: CreateLoan) -> u8
@@ -188,7 +193,7 @@ fn create_loan(say: Say, s: Server, o: CreateLoan) -> u8
         phone: given(o.phone), model: given(o.model), android: given(o.android), min_sdk: o.min_sdk ?? 0,
         abis: o.abi.clone(), gpu: given(o.gpu), features: o.feature.clone(), emulator: given(o.emulator),
     }
-    let loan = s.post<LoanView, LoanAsk>("/api/cli/loans", loan_ask(want, given(o.owner), given(o.task), o.limit, o.why, SILENT_MAX_MS)?)?
+    let loan = s.post<LoanView, LoanAsk>("/api/cli/loans", loan_ask(want, given(o.owner), given(o.task), given(o.reference), o.limit, o.why, SILENT_MAX_MS)?)?
     if !o.no_wait { loan = s.wait_for_phone(say, loan.id)? }
     if say.agent {
         say.line("${loan.id}\t${or_dash(loan.phone)}\t${loan.status}")?
@@ -226,6 +231,8 @@ fn list_loans(say: Say, f: FleetView) needs { std.sys.Env, std.sys.Stdio } fails
 
 fn show_loan(say: Say, l: LoanView, now: u64) needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let lines: Vec<str> = ["loan: ${l.id}", "status: ${l.status}", "phone: ${or_dash(l.phone)}", "borrower: ${l.owner}", "wants: ${l.wants}"]
+    if !l.task.is_empty() { lines.push("task: ${l.task}") }
+    if !l.reference.is_empty() { lines.push("reference: ${l.reference}") }
     if l.place > 0 { lines.push("place in line: ${l.place}") }
     if l.state is .Active && l.due_at > now { lines.push("time left: ${span(l.due_at - now)}") }
     if l.ask is .Some(a) {
@@ -257,7 +264,7 @@ fn do_run(say: Say, s: Server, o: RunOptions) -> u8
         apk: o.apk.clone(), test_apk: given(o.test_apk), runner: given(o.runner), options: o.option.clone(),
         command: std.text.join(o.command, " "), watch_ms: parse_span(o.watch)?, timeout_ms: parse_span(o.timeout)?,
         // A killed run must not keep a phone, so it may only be silent for a minute.
-        ask: loan_ask(want, given(o.owner), task, o.limit, o.why, 60_000)?,
+        ask: loan_ask(want, given(o.owner), task, given(o.reference), o.limit, o.why, 60_000)?,
         out: if o.out is .Some(dir) { dir.clone() } else { "$temp/android-fleet/${std.sys.Clock.wall().ns / 1_000_000_000}" },
     }
     let fleet = s.get<FleetView>("/api/cli/fleet")?

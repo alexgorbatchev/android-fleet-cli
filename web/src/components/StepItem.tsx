@@ -5,12 +5,6 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemFooter,
-  ItemTitle,
   RelativeTime,
   Stack,
   Text,
@@ -36,33 +30,41 @@ export function StepItem({ loan, step }: IStepItemProps): ReactElement {
   const hasDetails = step.failures.length > 0 || step.has_picture;
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen} data-testid="StepItem">
-      <Item variant="outline" size="sm">
-        <ItemContent>
-          <ItemTitle wrap>{step.title}</ItemTitle>
-          <ToneLabel tone={step.tone}>{step.status}</ToneLabel>
-          {step.error && <ItemDescription wrap>{step.error}</ItemDescription>}
-        </ItemContent>
-        <ItemActions>
-          {step.ended_at > 0 && step.started_at > 0 && (
-            <ItemDescription>{formatSpan(step.ended_at - step.started_at)}</ItemDescription>
-          )}
-          {step.ended_at === 0 && step.started_at > 0 && (
-            <ItemDescription>
-              started <RelativeTime value={step.started_at} />
-            </ItemDescription>
-          )}
-          {step.has_output && (
-            <CollapsibleTrigger
-              render={<Button variant="ghost" size="sm" aria-label={`${toggle} of step ${step.n}: ${step.title}`} />}
-            >
-              {toggle}
-              <ToggleIcon aria-hidden="true" data-icon="inline-end" />
-            </CollapsibleTrigger>
-          )}
-        </ItemActions>
+      <div className="rounded-md border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-[10rem] flex-1 flex-col items-start gap-1">
+            <Text weight="medium">{step.title}</Text>
+            <ToneLabel tone={step.tone}>{step.status}</ToneLabel>
+            {step.error && (
+              <Text size="sm" tone="muted">
+                {step.error}
+              </Text>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {step.ended_at > 0 && step.started_at > 0 && (
+              <Text size="sm" tone="muted">
+                {formatSpan(step.ended_at - step.started_at)}
+              </Text>
+            )}
+            {step.ended_at === 0 && step.started_at > 0 && (
+              <Text size="sm" tone="muted">
+                started <RelativeTime value={step.started_at} />
+              </Text>
+            )}
+            {step.has_output && (
+              <CollapsibleTrigger
+                render={<Button variant="ghost" size="sm" aria-label={`${toggle} of step ${step.n}: ${step.title}`} />}
+              >
+                {toggle}
+                <ToggleIcon aria-hidden="true" data-icon="inline-end" />
+              </CollapsibleTrigger>
+            )}
+          </div>
+        </div>
         {(hasDetails || isOpen) && (
-          <ItemFooter>
-            <Stack gap="control" align="stretch" grow>
+          <div className="mt-3 wrap-anywhere">
+            <Stack gap="control" align="stretch">
               {step.failures.map((failure) => (
                 <Text key={failure} size="sm">
                   {failure}
@@ -79,9 +81,9 @@ export function StepItem({ loan, step }: IStepItemProps): ReactElement {
                 <StepOutput loan={loan} step={step.n} />
               </CollapsibleContent>
             </Stack>
-          </ItemFooter>
+          </div>
         )}
-      </Item>
+      </div>
     </Collapsible>
   );
 }

@@ -116,6 +116,7 @@ export function createDemoState(now: number, hostHash: string): object {
           id: "demo-run",
           owner: "codex",
           task: "Test the new map screen with offline tiles",
+          reference: "MAP-42",
           want: { abis: ["arm64-v8a"], features: ["nfc"] },
           state: "active",
           phone: "DEMO7A",

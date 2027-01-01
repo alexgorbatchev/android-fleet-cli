@@ -12,6 +12,7 @@ import {
 import {
   Button,
   Input,
+  RelativeTime,
   Spinner,
   Stack,
   Text,
@@ -21,7 +22,9 @@ import {
   useMediaQuery,
 } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
-import type { Act, ILoan } from "../types";
+import { holderOf } from "../lib/holderOf";
+import type { Act, ILoan, ILoanProps } from "../types";
+import { Reference } from "./Reference";
 
 interface ILiveControlsProps {
   loan?: ILoan;
@@ -71,11 +74,12 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="LiveControls">
       <div className="relative isolate min-h-0 flex-1 [container-type:size]">
-        <div className="grid size-full grid-rows-[minmax(0,1fr)_auto] bg-muted @xl:grid-cols-[1fr_auto_1fr] @xl:grid-rows-1">
-          <div className="min-h-0 min-w-0 @xl:col-start-2">{children}</div>
+        <div className="grid size-full grid-rows-[minmax(0,1fr)_auto] bg-bench @xl:grid-cols-[1fr_auto_1fr] @xl:grid-rows-1">
+          {loan && <LiveLoan loan={loan} />}
+          <div className="min-h-0 min-w-0 @xl:col-start-2 @xl:row-start-1">{children}</div>
           {isInHand && (
             <div
-              className="z-10 grid auto-cols-fr grid-flow-col justify-items-center border-t border-border bg-popover p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:justify-self-start @xl:border-e @xl:border-b"
+              className="z-10 grid auto-cols-fr grid-flow-col justify-items-center border-t border-border bg-card p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:ms-3 @xl:justify-self-start @xl:rounded-md @xl:border"
               role="group"
               aria-label="Phone controls"
             >
@@ -93,7 +97,7 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
         </div>
         {isGettingReady && (
           <div
-            className="absolute inset-x-0 bottom-0 flex justify-center border-t border-border bg-popover p-2"
+            className="absolute inset-x-0 bottom-0 flex justify-center border-t border-border bg-card p-2"
             role="status"
           >
             <Stack direction="horizontal" gap="control" align="center">
@@ -104,7 +108,7 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
         )}
       </div>
       {isInHand && (
-        <form id={formId} className="shrink-0 border-t border-border bg-popover p-2" hidden={!isTyping} onSubmit={send}>
+        <form id={formId} className="shrink-0 border-t border-border bg-card p-2" hidden={!isTyping} onSubmit={send}>
           <div className="mx-auto flex max-w-xl items-center gap-2">
             <Input
               ref={field}
@@ -120,6 +124,37 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
             </Button>
           </div>
         </form>
+      )}
+    </div>
+  );
+}
+
+/** Who has the phone and why, in the room a wide view leaves beside the picture. */
+function LiveLoan({ loan }: ILoanProps): ReactElement {
+  const { name, task, reference } = holderOf(loan);
+  return (
+    <div
+      className="hidden w-64 max-w-[calc(100%-1.5rem)] self-start rounded-md border border-border bg-card p-3 wrap-anywhere @5xl:col-start-1 @5xl:row-start-1 @5xl:m-3 @5xl:block"
+      data-testid="LiveLoan"
+    >
+      <Text size="sm" weight="medium">
+        {name}
+      </Text>
+      {task && <Text size="sm">{task}</Text>}
+      {reference && (
+        <Text size="sm">
+          <Reference text={reference} />
+        </Text>
+      )}
+      {loan.state === "active" && loan.due_at > 0 && (
+        <Text size="sm" tone="muted">
+          due back <RelativeTime value={loan.due_at} />
+        </Text>
+      )}
+      {loan.doing && !loan.taken && (
+        <Text size="sm" tone="muted">
+          Running: {loan.doing}
+        </Text>
       )}
     </div>
   );
