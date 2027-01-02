@@ -163,7 +163,10 @@ var entries = [
     description: "The phone's screen, header and controls share one centered frame. The header shows the phone name, status or holder, available action and Close. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
     adjustments: [
       ["Size", "Fills the window now; it could be a panel beside the phone cards."],
-      ["Surroundings", "The frame follows the picture width, with room for touch controls on short screens."]
+      [
+        "Surroundings",
+        "The phone name and Close sit at the picture edges. The controls can use the side gutters on short screens."
+      ]
     ],
     keywords: "video stream mirror watch screen control remote"
   },
@@ -180,7 +183,7 @@ var entries = [
     description: "Back, Home, Recent, Power and Type appear when the phone is in your hands. Type opens the field for sending text.",
     adjustments: [
       ["Labels", "Icons with tooltips now; the labels could always be visible."],
-      ["Placement", "One row below the picture at every width, aligned with the header."]
+      ["Placement", "One row below the picture at every width, with room for touch targets on short screens."]
     ],
     keywords: "navigation back home recent power type keyboard finish give back"
   },
@@ -421,7 +424,7 @@ var screens = [
       },
       {
         "code": "P12",
-        "x": 662,
+        "x": 676,
         "y": 6,
         "width": 78,
         "height": 24

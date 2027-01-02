@@ -95,12 +95,12 @@ export function LiveControls({ loan, act, header, aspectRatio = 9 / 20, children
             />
           </div>
           <form id={formId} hidden={!isTyping} onSubmit={send}>
-            <div className="live-bar border-t border-border">
+            <div className="live-bar gap-x-1 border-t border-border">
               <div className="col-span-4">
                 <Input
                   ref={field}
                   aria-label="Type on the phone"
-                  placeholder="Type on the phone"
+                  placeholder="Type text"
                   value={text}
                   onChange={(event) => setText(event.target.value)}
                   autoComplete="off"

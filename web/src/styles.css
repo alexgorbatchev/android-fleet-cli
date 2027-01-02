@@ -51,9 +51,14 @@
 .live-frame {
   --live-bar-height: max(2.125rem, var(--ag-target-min));
   --live-chrome: calc(var(--live-header-height, 0px) + var(--live-footer-height, 0px));
-  --live-control-column: max(4rem, var(--ag-target-min));
-  --live-min-width: max(14rem, 1rem + 3 * var(--ag-target-min) + 2 * var(--live-control-column));
-  inline-size: min(100cqw, max(var(--live-min-width), (100cqh - var(--live-chrome)) * var(--live-aspect)));
+  --live-action-width: max(4.375rem, var(--ag-target-min));
+  --live-close-width: max(3.375rem, var(--ag-target-min));
+  --live-controls-width: calc(3 * var(--ag-target-min) + var(--live-action-width) + var(--live-close-width));
+  --live-fit-width: calc((100cqh - var(--live-chrome)) * var(--live-aspect));
+  --live-min-width: max(14rem, 1.5rem + var(--live-controls-width));
+  /* The canvas letterboxes when the picture is narrower than the controls. */
+  --live-picture-inset: max(0px, (100% - max(12rem, var(--live-fit-width))) / 2);
+  inline-size: min(100cqw, max(var(--live-min-width), var(--live-fit-width)));
   block-size: min(100cqh, 100cqw / var(--live-aspect) + var(--live-chrome));
 }
 
@@ -70,14 +75,35 @@
 }
 
 @utility live-bar {
-  @apply grid w-full shrink-0 items-center bg-card px-2;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(2, var(--live-control-column));
+  @apply grid w-full shrink-0 items-center bg-card;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) var(--live-action-width) var(--live-close-width);
   block-size: var(--live-bar-height);
+}
+
+.live-frame > header {
+  padding-inline: var(--live-picture-inset);
+}
+
+.live-frame > footer > [role="group"] {
+  /* Keep five touch targets side by side even when the picture letterboxes. */
+  padding-inline: min(var(--live-picture-inset), max(0px, (100% - 5 * var(--ag-target-min)) / 2));
+  grid-template-columns:
+    repeat(3, minmax(var(--ag-target-min), 1fr))
+    minmax(var(--ag-target-min), var(--live-action-width))
+    minmax(var(--ag-target-min), var(--live-close-width));
+}
+
+.live-frame > footer > form > .live-bar {
+  padding-inline: var(--live-picture-inset);
 }
 
 /* Compact button faces retain the shared library's expanded touch targets. */
 [data-live-button] {
   @apply h-6 px-2;
+}
+
+[data-live-button="close"] {
+  inline-size: 100%;
 }
 
 [data-live-button="icon"] {

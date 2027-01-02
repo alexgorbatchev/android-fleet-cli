@@ -67,9 +67,9 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
   const header = (
     <header className="live-bar border-b border-border">
       <div
-        className={`relative flex min-w-0 flex-col justify-center self-stretch pe-1 ${isInHand ? "col-span-3" : "col-span-2"}`}
+        className={`relative flex min-w-0 flex-col justify-center self-stretch ${isInHand ? "col-span-3" : "col-span-2 pe-1"}`}
       >
-        <DialogTitle render={<h2 className="truncate" title={name} />}>{name}</DialogTitle>
+        <DialogTitle render={<h2 className="truncate text-sm" title={name} />}>{name}</DialogTitle>
         <DialogDescription render={<div className={holder ? "sr-only" : "flex min-w-0"} />}>
           <ToneLabel tone={phone.tone} size="xs" truncate>
             {phone.status}
@@ -117,11 +117,11 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
           </Popover>
         )}
       </div>
-      <div className={isInHand ? "col-start-4 justify-self-center" : "col-span-2 col-start-3 justify-self-end"}>
+      <div className={isInHand ? "col-start-4 justify-self-center" : "col-span-2 col-start-3 me-1 justify-self-end"}>
         <LiveHandover phone={phone} loan={loan} act={act} />
       </div>
-      <div className="col-start-5 justify-self-center">
-        <DialogClose render={<Button variant="ghost" size="xs" data-live-button="" />}>Close</DialogClose>
+      <div className="col-start-5">
+        <DialogClose render={<Button variant="ghost" size="xs" data-live-button="close" />}>Close</DialogClose>
       </div>
     </header>
   );

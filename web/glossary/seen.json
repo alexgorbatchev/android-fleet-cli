@@ -76,7 +76,7 @@
     "src/components/PhonesPanel.tsx#<EmptyState": "9676606ad3da"
   },
   "P11": {
-    "src/components/LivePhone.tsx": "c6a8fc088f05",
+    "src/components/LivePhone.tsx": "7492f532dcda",
     "src/components/LiveScreen.tsx": "8adc56ac20d5"
   },
   "P12": {
@@ -89,7 +89,7 @@
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "P15": {
-    "src/components/LiveControls.tsx#<form id={formId}": "e595ab991f43"
+    "src/components/LiveControls.tsx#<form id={formId}": "ac1b886b7332"
   },
   "P16": {
     "src/components/LiveHandover.tsx#open={isFinishing}": "a27a3790b85a"
@@ -119,6 +119,6 @@
     "src/components/RequestCard.tsx": "8008d70c8a2d"
   },
   "shared": {
-    "src/styles.css": "135384543072"
+    "src/styles.css": "d4ec4d5d9346"
   }
 }

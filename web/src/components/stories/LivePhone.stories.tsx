@@ -40,8 +40,11 @@ export const LostWhileInHand: Story = {
     const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
     const phone = dialog.getByRole("application", { name: /Screen of pixel-7a/ });
     await waitFor(() => expect(phone).toHaveFocus());
+    if (!(phone instanceof HTMLCanvasElement)) throw new Error("The live picture belongs on a canvas");
     const controls = dialog.getByRole("group", { name: "Phone controls" });
-    const header = dialog.getByRole("button", { name: "Close" }).closest("header");
+    const close = dialog.getByRole("button", { name: "Close" });
+    const title = dialog.getByRole("heading", { name: "pixel-7a" });
+    const header = close.closest("header");
     if (!header) throw new Error("Close belongs in the live header");
     await waitFor(async () => {
       const picture = phone.getBoundingClientRect();
@@ -49,6 +52,9 @@ export const LostWhileInHand: Story = {
       await expect(header.getBoundingClientRect().right).toBeCloseTo(picture.right);
       await expect(controls.getBoundingClientRect().left).toBeCloseTo(picture.left);
       await expect(controls.getBoundingClientRect().right).toBeCloseTo(picture.right);
+      const inset = Math.max(0, (picture.width - (picture.height * phone.width) / phone.height) / 2);
+      await expect(title.getBoundingClientRect().left).toBeCloseTo(picture.left + inset, 0);
+      await expect(close.getBoundingClientRect().right).toBeCloseTo(picture.right - inset, 0);
     });
     const phoneKeys = within(controls);
     const centerOf = (button: HTMLElement): number => {

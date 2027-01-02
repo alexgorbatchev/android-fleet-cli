@@ -2,7 +2,7 @@
 namespace fleet
 
 @derive(cli.Command)
-@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.3.10")
+@cli.Command(name: "android-fleet", about: "Borrow real Android phones to test on", version: "0.3.11")
 enum Command {
     /// Install an app on a borrowed phone, try it or run its tests, and hand the phone back clean.
     Run(RunOptions),
