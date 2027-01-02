@@ -17,6 +17,7 @@ const STILL_THERE_MS: u64 = 15_000
 const LINGER_MS: u64 = 3_000
 
 /// A page that shows a phone.
+@derive(Copy)
 struct Viewer {
     conn: u64
     /// The number of the packet it gets next.
@@ -187,7 +188,7 @@ const VIDEO: u8 = 1
 pub fn Feeds.next_for(mut s: Feeds, conn: u64, now: u64, mut out: std.bytes.Bytes) -> Option<bool> {
     let i = s.list.find_index({ w => w.viewers.any({ v => v.conn == conn }) })?
     let k = s.list[i].viewers.find_index({ v => v.conn == conn })?
-    let v = s.list[i].viewers[k].clone()
+    let v = s.list[i].viewers[k]
     let some = false
     if s.list[i].trouble.len() > 0 && !v.told {
         say_to_page(mut out, NOTE, std.bytes.of_str(std.json.encode<Note>(Note { trouble: s.list[i].trouble.clone() })))

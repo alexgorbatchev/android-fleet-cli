@@ -89,17 +89,17 @@ fn span(ms: u64) -> str {
 
 /// Reads a length of time such as `10s`, `5m` or `2h`. A bare number is seconds.
 fn parse_span(text: str) -> u64 fails { Stop } {
-    let text = text.trim()
-    let (digits, unit): (str, u64) = if text.ends_with("ms") {
-        (text[..text.len() - 2].clone(), 1)
-    } else if text.ends_with("s") {
-        (text[..text.len() - 1].clone(), 1_000)
-    } else if text.ends_with("m") {
-        (text[..text.len() - 1].clone(), 60_000)
-    } else if text.ends_with("h") {
-        (text[..text.len() - 1].clone(), 3_600_000)
-    } else { (text.clone(), 1_000) }
-    let n = std.num.parse_u64(digits) catch { _ => fail Stop { code: MISUSED, message: "$text is not a length of time. Write it like 30s, 5m or 2h." } }
-    if n > 604_800_000 { fail Stop { code: MISUSED, message: "$text is too long." } }
+    let duration = text.trim()
+    let (digits, unit): (str, u64) = if duration.ends_with("ms") {
+        (duration[..duration.len() - 2].clone(), 1)
+    } else if duration.ends_with("s") {
+        (duration[..duration.len() - 1].clone(), 1_000)
+    } else if duration.ends_with("m") {
+        (duration[..duration.len() - 1].clone(), 60_000)
+    } else if duration.ends_with("h") {
+        (duration[..duration.len() - 1].clone(), 3_600_000)
+    } else { (duration.clone(), 1_000) }
+    let n = std.num.parse_u64(digits) catch { _ => fail Stop { code: MISUSED, message: "$duration is not a length of time. Write it like 30s, 5m or 2h." } }
+    if n > 604_800_000 { fail Stop { code: MISUSED, message: "$duration is too long." } }
     n * unit
 }

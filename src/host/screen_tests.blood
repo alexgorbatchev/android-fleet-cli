@@ -16,7 +16,7 @@ test "gestures are written the way the program on the phone reads them" {
     assert hex(Gesture { kind: .Text, text: "é" }.message()) == "0900000000000000000100000002c3a9"
 }
 
-fn fake_screen(home: str, serial: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+fn fake_screen(home: str, serial: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("$home/$serial/video", videos([.Size, .Settings, .Key, .Change]))?
     std.sys.Fs.make_dir_all("$home/scrcpy")?
     write("$home/scrcpy/scrcpy-server-v$SCRCPY", "a program for the phone")

@@ -314,7 +314,7 @@ struct LoginOptions {
     no_browser: bool,
 }
 
-@derive(cli.Command)
+@derive(Copy, cli.Command)
 struct LogoutOptions {
     @cli.Command(help: "Only forget the sign-in here, and leave other machines that share it signed in")
     local: bool,

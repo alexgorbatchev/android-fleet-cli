@@ -141,8 +141,8 @@ fn Hub.seen_on(h: Hub, machine: str) -> Vec<Attached> {
 pub fn Hub.see(mut h: Hub, machine: str, attached: Vec<Attached>, running: Option<Vec<JobRef>>, now: u64) {
     h.seen.retain({ s => s.machine != machine && !attached.any({ a => a.serial == s.device.serial }) })
     for a in attached { h.seen.push(Seen { machine: machine.clone(), device: a.clone() }) }
-    let running = running ?? h.state.fleet.running_on(machine)
-    for serial in h.state.fleet.see(machine, attached, running, now) { h.ask(serial, .Facts) }
+    let jobs = running ?? h.state.fleet.running_on(machine)
+    for serial in h.state.fleet.see(machine, attached, jobs, now) { h.ask(serial, .Facts) }
     for p in h.state.fleet.phones.clone() {
         if p.machine == machine && p.link is .Online && p.facts is .None { h.ask(p.serial, .Facts) }
     }
@@ -151,8 +151,8 @@ pub fn Hub.see(mut h: Hub, machine: str, attached: Vec<Attached>, running: Optio
 /// Takes in what `machine` says about emulators.
 pub fn Hub.see_emulators(mut h: Hub, machine: str, offer: Offer, up: Vec<str>, now: u64) {
     // A machine knows its emulators by port; the fleet has to tell those of several machines apart.
-    let up = up.map({ serial => "$serial@$machine" })
-    for serial in h.state.fleet.see_emulators(machine, offer, up, now) { h.ask(serial, .Facts) }
+    let active = up.map({ serial => "$serial@$machine" })
+    for serial in h.state.fleet.see_emulators(machine, offer, active, now) { h.ask(serial, .Facts) }
 }
 
 /// Records what an errand found out.

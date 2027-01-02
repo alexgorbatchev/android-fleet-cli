@@ -33,11 +33,11 @@ fn Server.send(s: Server, req: http.ClientRequest) -> http.ClientResponse needs 
 }
 
 fn Server.send_once(s: Server, move req: http.ClientRequest) -> http.ClientResponse needs { http.Call } fails { Refused, Unreachable } {
-    let req = if s.token.len() > 0 {
+    let authenticated = if s.token.len() > 0 {
         (move req).with_bearer(s.token) catch { _ => fail refused(400, "bad_token", "The saved sign-in is damaged. Run `android-fleet login` again.") }
     } else { req }
     let timeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 60_000, idle_ms: 60_000, total_ms: 300_000 }
-    let answer = http.Call.execute(req.with_timeout(timeout).with_max_response_bytes(REPLY_MAX)) catch {
+    let answer = http.Call.execute(authenticated.with_timeout(timeout).with_max_response_bytes(REPLY_MAX)) catch {
         e => fail Unreachable { message: "${s.url} could not be reached: ${e.describe()}" },
     }
     if answer.status >= 200 && answer.status < 300 { return answer }

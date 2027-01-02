@@ -60,24 +60,24 @@ pub fn code_from(bytes: Vec<u8>) -> str {
 
 /// A name fit to show the owner: printable, one line, at most 60 characters.
 pub fn clean_name(name: str) -> str fails { Refused } {
-    let name = name.trim()
-    if name.len() == 0 || name.len() > 60 { fail refused(400, "bad_name", "A name is 1 to 60 characters.") }
-    for i in 0..name.len() {
-        if name.byte(i) < 32 || name.byte(i) > 126 { fail refused(400, "bad_name", "A name uses plain letters, digits and punctuation.") }
+    let trimmed = name.trim()
+    if trimmed.len() == 0 || trimmed.len() > 60 { fail refused(400, "bad_name", "A name is 1 to 60 characters.") }
+    for i in 0..trimmed.len() {
+        if trimmed.byte(i) < 32 || trimmed.byte(i) > 126 { fail refused(400, "bad_name", "A name uses plain letters, digits and punctuation.") }
     }
-    name.clone()
+    trimmed.clone()
 }
 
 /// Starts a sign-in. A machine that asks again replaces its own earlier request. Borrowing and
 /// offering phones are separate sign-ins, so one never replaces the other.
 pub fn Keys.ask(mut k: Keys, hash: str, code: str, name: str, host: bool, now: u64) fails { Refused } {
-    let name = clean_name(name)?
+    let cleaned_name = clean_name(name)?
     k.expire(now)
-    k.sign_ins.retain({ s => s.name != name || s.host != host || s.access.len() > 0 })
+    k.sign_ins.retain({ s => s.name != cleaned_name || s.host != host || s.access.len() > 0 })
     if k.sign_ins.count({ s => s.access.len() == 0 && !s.refused }) >= PENDING_MAX {
         fail refused(429, "too_many_sign_ins", "Too many sign-ins are waiting for approval. Approve or refuse some on the fleet's page, then try again.")
     }
-    k.sign_ins.push(SignIn { hash: hash.clone(), code: code.clone(), name, host, created_at: now })
+    k.sign_ins.push(SignIn { hash: hash.clone(), code: code.clone(), name: cleaned_name, host, created_at: now })
 }
 
 fn Keys.expire(mut k: Keys, now: u64) {
@@ -90,9 +90,9 @@ pub fn Keys.waiting(k: Keys, now: u64) -> Vec<SignIn> {
 }
 
 fn Keys.open_at(k: Keys, code: str) -> u64 fails { Refused } {
-    let code = code.trim()
-    k.sign_ins.find_index({ s => std.text.eq_ignore_ascii_case(s.code, code) && s.access.len() == 0 && !s.refused }) ??
-        fail refused(404, "no_such_code", "No sign-in is waiting with the code $code. It may have expired.")
+    let trimmed = code.trim()
+    k.sign_ins.find_index({ s => std.text.eq_ignore_ascii_case(s.code, trimmed) && s.access.len() == 0 && !s.refused }) ??
+        fail refused(404, "no_such_code", "No sign-in is waiting with the code $trimmed. It may have expired.")
 }
 
 /// Lets a waiting machine in as access `id`. It receives its secret the next time it asks, and any
@@ -135,9 +135,9 @@ pub fn Keys.collect(mut k: Keys, hash: str, secret_hash: str, now: u64) -> Optio
 
 /// Makes an access key. Keys are for places the owner does not control.
 pub fn Keys.make_key(mut k: Keys, id: str, name: str, hash: str, now: u64) fails { Refused } {
-    let name = clean_name(name)?
-    if k.access.any({ a => a.key && a.name == name }) { fail refused(409, "name_taken", "There is already a key called $name.") }
-    k.access.push(Access { id: id.clone(), name, hash: hash.clone(), outside: true, key: true, created_at: now })
+    let cleaned_name = clean_name(name)?
+    if k.access.any({ a => a.key && a.name == cleaned_name }) { fail refused(409, "name_taken", "There is already a key called $cleaned_name.") }
+    k.access.push(Access { id: id.clone(), name: cleaned_name, hash: hash.clone(), outside: true, key: true, created_at: now })
 }
 
 /// Who a secret belongs to. Notes that it was used.

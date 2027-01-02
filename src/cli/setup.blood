@@ -45,12 +45,13 @@ fn set_up(say: Say, o: SetupHost) -> u8
         if o.dry_run {
             say.line("sign-in: would ask $url to let this machine offer phones")?
         } else {
-            save(HOST_FILE, sign_in(say, url, o.name ?? host_name(), true, !say.agent)?)?
+            save(HOST_FILE, sign_in(say, url, o.name ?? host_name(), .Host, !say.agent)?)?
             say.line("sign-in: done")?
         }
     }
     let changed = match o.emulators { .Some(slots) => set_up_emulators(say, tools.sdk, slots, o.dry_run)?, .None => false }
-    if linux { set_up_systemd(say, tools.sdk, changed, o.dry_run)? } else { set_up_launchd(say, tools.sdk, changed, o.dry_run)? }
+    let setup = ServiceSetup { restart: changed, dry_run: o.dry_run }
+    if linux { set_up_systemd(say, tools.sdk, setup)? } else { set_up_launchd(say, tools.sdk, setup)? }
     if !o.dry_run { say.done("This machine offers its phones. Add new ones on the server's page, or with `android-fleet phone add`.")? }
     0
 }
@@ -123,19 +124,25 @@ fn must(done: bool, message: str) fails { Stop } {
     if !done { fail Stop { code: FAILED, message: message.clone() } }
 }
 
-fn set_up_systemd(say: Say, sdk: str, restart: bool, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+@derive(Copy)
+struct ServiceSetup {
+    restart: bool
+    dry_run: bool
+}
+
+fn set_up_systemd(say: Say, sdk: str, setup: ServiceSetup) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
     let config = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home_dir()?}/.config"
     let path = "$config/systemd/user/$UNIT"
     let unit = systemd_unit(own_program(), sdk)
-    if dry_run {
-        say.line(if read_lossy(path) == unit { if restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$unit" })?
+    if setup.dry_run {
+        say.line(if read_lossy(path) == unit { if setup.restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$unit" })?
         return
     }
     let changed = put(path, unit)?
     must(attended("systemctl", ["--user", "daemon-reload"]), "systemd did not read the new service.")?
     must(attended("systemctl", ["--user", "enable", "--quiet", UNIT.clone()]), "The service could not be enabled.")?
     let running = ask("systemctl", ["--user", "is-active", UNIT.clone()]) catch { _ => "" }
-    if changed || restart || running.trim() != "active" {
+    if changed || setup.restart || running.trim() != "active" {
         must(attended("systemctl", ["--user", "restart", UNIT.clone()]), "The service did not start. See `journalctl --user -u $UNIT`.")?
     }
     let lingers = ask("loginctl", ["show-user", "--property=Linger", "--value", std.sys.Env.var("USER") ?? ""]) catch { _ => "" }
@@ -145,17 +152,17 @@ fn set_up_systemd(say: Say, sdk: str, restart: bool, dry_run: bool) needs { std.
     say.line("service: running, and starts with the machine")?
 }
 
-fn set_up_launchd(say: Say, sdk: str, restart: bool, dry_run: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+fn set_up_launchd(say: Say, sdk: str, setup: ServiceSetup) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop, std.sys.IoError } {
     let home = home_dir()?
     let path = "$home/Library/LaunchAgents/$AGENT_LABEL.plist"
     let agent = launch_agent(own_program(), sdk, "$home/Library/Logs/android-fleet-host.log")
-    if dry_run {
-        say.line(if read_lossy(path) == agent { if restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$agent" })?
+    if setup.dry_run {
+        say.line(if read_lossy(path) == agent { if setup.restart { "service: would restart it" } else { "service: ready" } } else { "service: would write $path and start it:\n$agent" })?
         return
     }
     let user = ask("id", ["-u"]) catch { Failed { message } => fail Stop { code: FAILED, message } }
     let domain = "gui/${user.trim()}"
-    if put(path, agent)? || restart {
+    if put(path, agent)? || setup.restart {
         // Nothing is loaded the first time.
         let _ = try ask("launchctl", ["bootout", "$domain/$AGENT_LABEL"])
     }

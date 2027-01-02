@@ -22,9 +22,13 @@ enum Answer {
     Gone,
 }
 
-fn sign_in(say: Say, url: str, name: str, host: bool, open_browser: bool) -> Saved
+@derive(Copy)
+enum SignInRole { Borrower, Host }
+
+fn sign_in(say: Say, url: str, name: str, role: SignInRole, open_browser: bool) -> Saved
     needs { http.Call, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, Unreachable, Stop, std.sys.IoError } {
     let server = Server { url: url.clone(), token: "", patience_ms: PATIENCE_MS }
+    let host = role is .Host
     let file = if host { WAITING_HOST_FILE } else { WAITING_LOGIN_FILE }
     if load_waiting(file, url, name)? is .Some(w) {
         match ask_again(server, w, file, false)? {
@@ -103,7 +107,7 @@ fn log_in(say: Say, o: LoginOptions) -> u8
     let last = load_saved(LOGIN_FILE)?
     let known: Option<str> = match last { .Some(s) => .Some(s.url.clone()), .None => std.sys.Env.var_non_empty("ANDROID_FLEET_URL") }
     let url = o.server ?? known ?? fail Stop { code: MISUSED, message: "Give the server's address, such as `android-fleet login https://fleet.example.com`." }
-    let saved = sign_in(say, clean_url(url)?, o.name ?? host_name(), false, !o.no_browser && !say.agent)?
+    let saved = sign_in(say, clean_url(url)?, o.name ?? host_name(), .Borrower, !o.no_browser && !say.agent)?
     save(LOGIN_FILE, saved)?
     say.done("Signed in to ${saved.url} as ${saved.name}.")?
     0

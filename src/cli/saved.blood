@@ -18,7 +18,7 @@ const WAITING_HOST_FILE: str = "waiting-host.json"
 const EMULATORS_FILE: str = "emulators.json"
 
 /// How many emulators this machine runs at once, as `host setup` was told.
-@derive(Eq, std.Json)
+@derive(Copy, Eq, std.Json)
 struct EmulatorChoice {
     slots: u64
 }

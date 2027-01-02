@@ -192,7 +192,7 @@ fn dial(port: u16) -> Option<std.os.Fd> needs { std.sys.Net } {
 
 /// The program's first connection. ADB accepts one before the program is there to answer, and closes
 /// it again; a connection that lives starts with one byte.
-fn first_connection(port: u16, mut child: std.sys.IoChild, mut said: std.bytes.Bytes) -> std.os.Fd needs { std.sys.Net, std.sys.Clock, std.sys.Process } fails { Failed } {
+fn first_connection(port: u16, mut child: std.sys.IoChild, mut said: std.bytes.Bytes) -> std.os.Fd needs { std.sys.Net, std.sys.Clock } fails { Failed } {
     let give_up = std.sys.Clock.now() + START_MS * NS_PER_MS
     while std.sys.Clock.now() < give_up {
         if dial(port) is .Some(fd) {
@@ -217,7 +217,7 @@ fn greeted(fd: std.os.Fd, give_up: u64) -> bool needs { std.sys.Net, std.sys.Clo
 }
 
 /// Passes video to the server and gestures to the phone until nobody looks any more.
-fn Host.send_video(h: Host, serial: str, port: u16, mut child: std.sys.IoChild, mut said: std.bytes.Bytes) needs { std.sys.Net, std.sys.Clock, std.sys.Process, http.Call } fails { Failed } {
+fn Host.send_video(h: Host, serial: str, port: u16, mut child: std.sys.IoChild, mut said: std.bytes.Bytes) needs { std.sys.Net, std.sys.Clock, http.Call } fails { Failed } {
     let video = first_connection(port, mut child, mut said)?
     defer std.sys.Net.close_quiet(move video)
     let .Some(control) = dial(port) else { fail Failed { message: SILENT } }
