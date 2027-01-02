@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useRef,
   useSyncExternalStore,
   type ClipboardEvent,
@@ -22,6 +23,7 @@ interface ILiveScreenProps {
   /** Passes on what the owner does; missing while they only watch. */
   act?: Act;
   canUsePhone?: boolean;
+  onAspectRatioChange?: (aspectRatio: number) => void;
 }
 
 type ScreenEvent = MouseEvent<HTMLCanvasElement>;
@@ -37,7 +39,14 @@ const SCREEN_STATUS = {
 };
 
 /** The phone's live picture. In the owner's hands it takes taps, swipes, the wheel and the keyboard. */
-export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreenProps): ReactElement {
+export function LiveScreen({
+  name,
+  video,
+  shape,
+  act,
+  canUsePhone,
+  onAspectRatioChange,
+}: ILiveScreenProps): ReactElement {
   const { show, restart, subscribe, getSnapshot } = video;
   const { state, message } = useSyncExternalStore(subscribe, getSnapshot);
   const wakeHint = act
@@ -48,6 +57,20 @@ export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreen
   const { width, height } = shape ?? USUAL_SHAPE;
   const fingers = useRef<number[]>([]);
   const wheel = useRef(0);
+  const bindCanvas = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      show(canvas);
+      if (!canvas) return;
+      // The decoder updates the canvas dimensions when a stream starts or rotates.
+      const dimensions = new MutationObserver(() => onAspectRatioChange?.(canvas.width / canvas.height));
+      dimensions.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+      return () => {
+        dimensions.disconnect();
+        show(null);
+      };
+    },
+    [show, onAspectRatioChange],
+  );
 
   const at = (event: ScreenEvent): IPoint => {
     const canvas = event.currentTarget;
@@ -102,12 +125,12 @@ export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreen
   };
 
   return (
-    <div className="relative size-full overflow-hidden @xl:static @xl:w-auto" data-testid="LiveScreen">
+    <div className="relative size-full overflow-hidden" data-testid="LiveScreen">
       <canvas
-        ref={show}
+        ref={bindCanvas}
         width={width}
         height={height}
-        className={`block size-full object-contain outline-none @xl:h-[100cqh] @xl:w-auto @xl:max-w-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${act ? "cursor-pointer touch-none select-none" : ""}`}
+        className={`block size-full object-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${act ? "cursor-pointer touch-none select-none" : ""}`}
         role={act ? "application" : "img"}
         aria-label={act ? `Screen of ${name}. Click it to use the phone.` : `Live screen of ${name}`}
         tabIndex={act ? 0 : undefined}

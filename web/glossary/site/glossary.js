@@ -160,13 +160,10 @@ var entries = [
   {
     code: "P11",
     name: "Live view",
-    description: "The phone's screen fills the space below a slim header with its name, status, available action and a labeled Close button. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
+    description: "The phone's screen, header and controls share one centered frame. The header shows the phone name, status or holder, available action and Close. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
     adjustments: [
       ["Size", "Fills the window now; it could be a panel beside the phone cards."],
-      [
-        "Surroundings",
-        "Aligned header and controls above and below the picture; it could have the outline of a phone."
-      ]
+      ["Surroundings", "The frame follows the picture width, with room for touch controls on short screens."]
     ],
     keywords: "video stream mirror watch screen control remote"
   },
@@ -211,7 +208,7 @@ var entries = [
   {
     code: "P17",
     name: "Live control error",
-    description: "Appears just below the live view header when a phone action fails. Dismiss it with the close button on the strip.",
+    description: "Appears over the top of the picture when a phone action fails. Dismiss it with the close button on the strip.",
     adjustments: [["Visibility", "Stays in view until you dismiss it."]],
     keywords: "alert error gesture command failed"
   },
@@ -232,8 +229,8 @@ var entries = [
   {
     code: "P20",
     name: "Current holder in live view",
-    description: "On wide screens, shows the holder, reason and work reference next to the picture.",
-    adjustments: [["Placement", "On narrow screens, tap the holder’s name to see the details."]],
+    description: "The header shows the holder's name. Select it to see the reason, work reference and due time.",
+    adjustments: [["Placement", "Details open over the frame on mobile and desktop."]],
     keywords: "live screen borrower owner task reference"
   },
   {
@@ -424,8 +421,8 @@ var screens = [
       },
       {
         "code": "P12",
-        "x": 730,
-        "y": 3,
+        "x": 662,
+        "y": 6,
         "width": 78,
         "height": 24
       }

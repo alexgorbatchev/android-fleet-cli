@@ -117,8 +117,8 @@ export const screens: readonly IScreenRecord[] = [
       },
       {
         "code": "P12",
-        "x": 730,
-        "y": 3,
+        "x": 662,
+        "y": 6,
         "width": 78,
         "height": 24
       }

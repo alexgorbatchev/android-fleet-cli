@@ -302,11 +302,14 @@ const config: IGlossaryConfig = {
       },
     },
     P20: {
-      source: "src/components/LiveControls.tsx#function LiveLoan",
-      target: "data-testid=LiveLoan",
+      source: 'src/components/LivePhone.tsx#data-testid="LiveView--loan"',
+      target: "data-testid=LiveView--loan",
       spotlight: true,
       viewport: { width: 1280, height: 900 },
-      prepare: useIt,
+      prepare: async (page) => {
+        await useIt(page);
+        await click("button", "Loan details for pixel-7a")(page);
+      },
     },
 
     L01: {

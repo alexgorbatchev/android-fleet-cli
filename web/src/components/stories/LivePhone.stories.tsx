@@ -41,6 +41,15 @@ export const LostWhileInHand: Story = {
     const phone = dialog.getByRole("application", { name: /Screen of pixel-7a/ });
     await waitFor(() => expect(phone).toHaveFocus());
     const controls = dialog.getByRole("group", { name: "Phone controls" });
+    const header = dialog.getByRole("button", { name: "Close" }).closest("header");
+    if (!header) throw new Error("Close belongs in the live header");
+    await waitFor(async () => {
+      const picture = phone.getBoundingClientRect();
+      await expect(header.getBoundingClientRect().left).toBeCloseTo(picture.left);
+      await expect(header.getBoundingClientRect().right).toBeCloseTo(picture.right);
+      await expect(controls.getBoundingClientRect().left).toBeCloseTo(picture.left);
+      await expect(controls.getBoundingClientRect().right).toBeCloseTo(picture.right);
+    });
     const phoneKeys = within(controls);
     const centerOf = (button: HTMLElement): number => {
       const { x, width } = button.getBoundingClientRect();

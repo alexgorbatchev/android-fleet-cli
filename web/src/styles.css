@@ -47,10 +47,32 @@
   }
 }
 
-/* The header and phone controls share the same columns at every width. */
+/* Fit the picture and both bars into one frame, with room for five touch targets. */
+.live-frame {
+  --live-bar-height: max(2.125rem, var(--ag-target-min));
+  --live-chrome: calc(var(--live-header-height, 0px) + var(--live-footer-height, 0px));
+  --live-control-column: max(4rem, var(--ag-target-min));
+  --live-min-width: max(14rem, 1rem + 3 * var(--ag-target-min) + 2 * var(--live-control-column));
+  inline-size: min(100cqw, max(var(--live-min-width), (100cqh - var(--live-chrome)) * var(--live-aspect)));
+  block-size: min(100cqh, 100cqw / var(--live-aspect) + var(--live-chrome));
+}
+
+.live-frame:has(> header) {
+  --live-header-height: var(--live-bar-height);
+}
+
+.live-frame:has(> footer) {
+  --live-footer-height: var(--live-bar-height);
+}
+
+.live-frame:has(> footer > form:not([hidden])) {
+  --live-footer-height: calc(2 * var(--live-bar-height));
+}
+
 @utility live-bar {
-  @apply mx-auto grid w-full max-w-xl grid-cols-5 items-center px-2;
-  min-height: max(1.75rem, var(--ag-target-min));
+  @apply grid w-full shrink-0 items-center bg-card px-2;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(2, var(--live-control-column));
+  block-size: var(--live-bar-height);
 }
 
 /* Compact button faces retain the shared library's expanded touch targets. */

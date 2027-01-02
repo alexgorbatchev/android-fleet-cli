@@ -1,27 +1,21 @@
-import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ChevronLeftIcon, CircleIcon, KeyboardIcon, PowerIcon, SquareIcon, type LucideIcon } from "lucide-react";
-import {
-  Button,
-  Input,
-  RelativeTime,
-  Spinner,
-  Stack,
-  Text,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@alexgorbatchev/shadcn";
+import { Button, Input, Spinner, Stack, Text, Tooltip, TooltipContent, TooltipTrigger } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
-import { holderOf } from "../lib/holderOf";
-import type { Act, ILoan, ILoanProps } from "../types";
-import { Reference } from "./Reference";
+import type { Act, ILoan } from "../types";
 
 interface ILiveControlsProps {
   loan?: ILoan;
   act: Act;
-  /** The phone's picture, which the controls sit next to. */
+  header?: ReactNode;
+  aspectRatio?: number;
+  /** The picture and any feedback over it. */
   children: ReactNode;
+}
+
+interface ILiveFrameStyle extends CSSProperties {
+  "--live-aspect": number;
 }
 
 interface IControlProps {
@@ -42,13 +36,14 @@ const BUTTONS = [
 /**
  * Stands in for the buttons that a picture of a phone does not have. The controls sit under the picture.
  */
-export function LiveControls({ loan, act, children }: ILiveControlsProps): ReactElement {
+export function LiveControls({ loan, act, header, aspectRatio = 9 / 20, children }: ILiveControlsProps): ReactElement {
   const formId = useId();
   const field = useRef<HTMLInputElement>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [text, setText] = useState("");
   const isInHand = loan?.taken === true && loan.state === "active";
   const isGettingReady = loan?.taken === true && loan.state !== "active";
+  const frameStyle: ILiveFrameStyle = { "--live-aspect": aspectRatio };
 
   const toggleTyping = (): void => {
     // A phone's browser opens its keyboard only for a field that gets the focus within the tap itself.
@@ -62,12 +57,14 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="LiveControls">
-      <div className="relative isolate min-h-0 flex-1 [container-type:size]">
-        <div className="grid size-full grid-rows-[minmax(0,1fr)] bg-bench @xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          {loan && <LiveLoan loan={loan} />}
-          <div className="min-h-0 min-w-0 @xl:col-start-2 @xl:row-start-1">{children}</div>
-        </div>
+    <div
+      className="live-frame flex flex-col bg-card outline outline-border"
+      style={frameStyle}
+      data-testid="LiveControls"
+    >
+      {header}
+      <div className="relative isolate min-h-0 flex-1 bg-device">
+        {children}
         {isGettingReady && (
           <div
             className="absolute inset-x-0 bottom-0 flex justify-center border-t border-border bg-card p-2"
@@ -81,8 +78,12 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
         )}
       </div>
       {isInHand && (
-        <div className="shrink-0 border-t border-border bg-card">
-          <div className="live-bar justify-items-center" role="group" aria-label="Phone controls">
+        <footer className="shrink-0">
+          <div
+            className="live-bar justify-items-center border-t border-border"
+            role="group"
+            aria-label="Phone controls"
+          >
             {BUTTONS.map(({ label, key, Icon }) => (
               <Control key={label} label={label} Icon={Icon} onClick={() => act({ kind: "key", key })} />
             ))}
@@ -93,8 +94,8 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
               reveals={{ id: formId, isShown: isTyping }}
             />
           </div>
-          <form id={formId} className="border-t border-border" hidden={!isTyping} onSubmit={send}>
-            <div className="live-bar">
+          <form id={formId} hidden={!isTyping} onSubmit={send}>
+            <div className="live-bar border-t border-border">
               <div className="col-span-4">
                 <Input
                   ref={field}
@@ -112,38 +113,7 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
               </div>
             </div>
           </form>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Who has the phone and why, in the room a wide view leaves beside the picture. */
-function LiveLoan({ loan }: ILoanProps): ReactElement {
-  const { name, task, reference } = holderOf(loan);
-  return (
-    <div
-      className="hidden w-64 max-w-[calc(100%-1.5rem)] self-start rounded-md border border-border bg-card p-3 wrap-anywhere @5xl:col-start-1 @5xl:row-start-1 @5xl:m-3 @5xl:block"
-      data-testid="LiveLoan"
-    >
-      <Text size="sm" weight="medium">
-        {name}
-      </Text>
-      {task && <Text size="sm">{task}</Text>}
-      {reference && (
-        <Text size="sm">
-          <Reference text={reference} />
-        </Text>
-      )}
-      {loan.state === "active" && loan.due_at > 0 && (
-        <Text size="sm" tone="muted">
-          due back <RelativeTime value={loan.due_at} />
-        </Text>
-      )}
-      {loan.doing && !loan.taken && (
-        <Text size="sm" tone="muted">
-          Running: {loan.doing}
-        </Text>
+        </footer>
       )}
     </div>
   );
