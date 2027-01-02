@@ -139,7 +139,7 @@ export function LiveScreen({ name, video, shape, act, canUsePhone }: ILiveScreen
               </Text>
             )}
             {state !== "connecting" && (
-              <Button variant="outline" size="sm" onClick={restart}>
+              <Button variant="outline" size="xs" data-live-button="" onClick={restart}>
                 <RotateCcwIcon aria-hidden="true" data-icon="inline-start" />
                 Try again
               </Button>

@@ -47,10 +47,23 @@
   }
 }
 
-/* Match the live header and bottom row, including room for touch hit areas. */
+/* The header and phone controls share the same columns at every width. */
 @utility live-bar {
-  min-height: max(2.5rem, calc(var(--ag-target-min) + 1px));
-  padding-inline: calc(var(--spacing) * 2);
+  @apply mx-auto grid w-full max-w-xl grid-cols-5 items-center px-2;
+  min-height: max(1.75rem, var(--ag-target-min));
+}
+
+/* Compact button faces retain the shared library's expanded touch targets. */
+[data-live-button] {
+  @apply h-6 px-2;
+}
+
+[data-live-button="icon"] {
+  @apply w-6 px-0;
+}
+
+[data-live-button="icon"] > svg {
+  @apply size-3.5;
 }
 
 /* The surface that phones lie on, wherever one is shown. */

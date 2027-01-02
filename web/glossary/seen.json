@@ -76,26 +76,26 @@
     "src/components/PhonesPanel.tsx#<EmptyState": "9676606ad3da"
   },
   "P11": {
-    "src/components/LivePhone.tsx": "f52611f61b58",
-    "src/components/LiveScreen.tsx": "3de1500d24cc"
+    "src/components/LivePhone.tsx": "de56300ef7f0",
+    "src/components/LiveScreen.tsx": "ffc1c910aea5"
   },
   "P12": {
-    "src/components/LiveHandover.tsx#if (!loan?.taken)": "536ece7e3caa"
+    "src/components/LiveHandover.tsx#if (!loan?.taken)": "5ce1cf3cc44c"
   },
   "P13": {
-    "src/components/LiveControls.tsx#aria-label=\"Phone controls\"": "c40173299148"
+    "src/components/LiveControls.tsx#aria-label=\"Phone controls\"": "a8d4ecdcc1aa"
   },
   "P14": {
     "src/components/LiveScreen.tsx#const wakeHint": "33c813742f80"
   },
   "P15": {
-    "src/components/LiveControls.tsx#<form id={formId}": "fde1830d113f"
+    "src/components/LiveControls.tsx#<form id={formId}": "18249d552fac"
   },
   "P16": {
     "src/components/LiveHandover.tsx#open={isFinishing}": "a27a3790b85a"
   },
   "P17": {
-    "src/components/LivePhone.tsx#{failure &&": "fc800e693612"
+    "src/components/LivePhone.tsx#{failure &&": "28132889ed14"
   },
   "P18": {
     "src/components/PhonesPanel.tsx#function FleetCounts": "ef20a43b7bb0"
@@ -119,6 +119,6 @@
     "src/components/RequestCard.tsx": "8008d70c8a2d"
   },
   "shared": {
-    "src/styles.css": "90fb7dcc14e7"
+    "src/styles.css": "98af9ce28984"
   }
 }

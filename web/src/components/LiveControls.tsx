@@ -1,14 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import {
-  ChevronLeftIcon,
-  CircleIcon,
-  KeyboardIcon,
-  PowerIcon,
-  SendHorizontalIcon,
-  SquareIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronLeftIcon, CircleIcon, KeyboardIcon, PowerIcon, SquareIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   Input,
@@ -19,7 +11,6 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  useMediaQuery,
 } from "@alexgorbatchev/shadcn";
 import { PHONE_KEYS } from "../constants";
 import { holderOf } from "../lib/holderOf";
@@ -49,8 +40,7 @@ const BUTTONS = [
 ];
 
 /**
- * Stands in for the buttons that a picture of a phone does not have. They take a bar under the picture in a narrow
- * view, and room that is free anyway, right beside it, in a wide one.
+ * Stands in for the buttons that a picture of a phone does not have. The controls sit under the picture.
  */
 export function LiveControls({ loan, act, children }: ILiveControlsProps): ReactElement {
   const formId = useId();
@@ -74,26 +64,9 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="LiveControls">
       <div className="relative isolate min-h-0 flex-1 [container-type:size]">
-        <div className="grid size-full grid-rows-[minmax(0,1fr)_auto] bg-bench @xl:grid-cols-[1fr_auto_1fr] @xl:grid-rows-1">
+        <div className="grid size-full grid-rows-[minmax(0,1fr)] bg-bench @xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           {loan && <LiveLoan loan={loan} />}
           <div className="min-h-0 min-w-0 @xl:col-start-2 @xl:row-start-1">{children}</div>
-          {isInHand && (
-            <div
-              className="z-10 grid auto-cols-fr grid-flow-col place-items-center border-t border-border bg-card @max-xl:live-bar @xl:p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:ms-3 @xl:justify-self-start @xl:rounded-md @xl:border"
-              role="group"
-              aria-label="Phone controls"
-            >
-              {BUTTONS.map(({ label, key, Icon }) => (
-                <Control key={label} label={label} Icon={Icon} onClick={() => act({ kind: "key", key })} />
-              ))}
-              <Control
-                label={isTyping ? "Hide typing" : "Type"}
-                Icon={KeyboardIcon}
-                onClick={toggleTyping}
-                reveals={{ id: formId, isShown: isTyping }}
-              />
-            </div>
-          )}
         </div>
         {isGettingReady && (
           <div
@@ -108,22 +81,38 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
         )}
       </div>
       {isInHand && (
-        <form id={formId} className="shrink-0 border-t border-border bg-card p-2" hidden={!isTyping} onSubmit={send}>
-          <div className="mx-auto flex max-w-xl items-center gap-2">
-            <Input
-              ref={field}
-              aria-label="Type on the phone"
-              placeholder="Type on the phone"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              autoComplete="off"
+        <div className="shrink-0 border-t border-border bg-card">
+          <div className="live-bar justify-items-center" role="group" aria-label="Phone controls">
+            {BUTTONS.map(({ label, key, Icon }) => (
+              <Control key={label} label={label} Icon={Icon} onClick={() => act({ kind: "key", key })} />
+            ))}
+            <Control
+              label={isTyping ? "Hide typing" : "Type"}
+              Icon={KeyboardIcon}
+              onClick={toggleTyping}
+              reveals={{ id: formId, isShown: isTyping }}
             />
-            <Button type="submit" variant="outline" disabled={!text}>
-              <SendHorizontalIcon aria-hidden="true" data-icon="inline-start" />
-              Send
-            </Button>
           </div>
-        </form>
+          <form id={formId} className="border-t border-border" hidden={!isTyping} onSubmit={send}>
+            <div className="live-bar">
+              <div className="col-span-4">
+                <Input
+                  ref={field}
+                  aria-label="Type on the phone"
+                  placeholder="Type on the phone"
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+              <div className="justify-self-center">
+                <Button type="submit" variant="outline" size="xs" data-live-button="" disabled={!text}>
+                  Send
+                </Button>
+              </div>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );
@@ -161,7 +150,6 @@ function LiveLoan({ loan }: ILoanProps): ReactElement {
 }
 
 function Control({ label, Icon, onClick, reveals }: IControlProps): ReactElement {
-  const isWide = useMediaQuery("(min-width: 36rem)");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -169,6 +157,7 @@ function Control({ label, Icon, onClick, reveals }: IControlProps): ReactElement
           <Button
             variant="ghost"
             size="icon-xs"
+            data-live-button="icon"
             aria-label={label}
             aria-expanded={reveals?.isShown}
             aria-controls={reveals?.id}
@@ -178,7 +167,7 @@ function Control({ label, Icon, onClick, reveals }: IControlProps): ReactElement
       >
         <Icon aria-hidden="true" />
       </TooltipTrigger>
-      <TooltipContent side={isWide ? "right" : "top"}>{label}</TooltipContent>
+      <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>
   );
 }

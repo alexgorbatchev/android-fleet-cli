@@ -185,7 +185,10 @@ export const entries: readonly IEntry[] = [
       "The phone's screen fills the space below a slim header with its name, status, available action and a labeled Close button. Once you use the phone, your mouse, fingers and keyboard work on the picture.",
     adjustments: [
       ["Size", "Fills the window now; it could be a panel beside the phone cards."],
-      ["Surroundings", "Plain bars beside the picture now; it could have the outline of a phone."],
+      [
+        "Surroundings",
+        "Aligned header and controls above and below the picture; it could have the outline of a phone.",
+      ],
     ],
     keywords: "video stream mirror watch screen control remote",
   },
@@ -203,10 +206,7 @@ export const entries: readonly IEntry[] = [
       "Back, Home, Recent, Power and Type appear when the phone is in your hands. Type opens the field for sending text.",
     adjustments: [
       ["Labels", "Icons with tooltips now; the labels could always be visible."],
-      [
-        "Placement",
-        "A row that matches the header on narrow displays and a compact strip beside the picture on wide displays.",
-      ],
+      ["Placement", "One row below the picture at every width, aligned with the header."],
     ],
     keywords: "navigation back home recent power type keyboard finish give back",
   },

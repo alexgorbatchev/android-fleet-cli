@@ -40,6 +40,19 @@ export const LostWhileInHand: Story = {
     const dialog = within(await screen.findByRole("dialog", { name: "pixel-7a" }));
     const phone = dialog.getByRole("application", { name: /Screen of pixel-7a/ });
     await waitFor(() => expect(phone).toHaveFocus());
+    const controls = dialog.getByRole("group", { name: "Phone controls" });
+    const phoneKeys = within(controls);
+    const centerOf = (button: HTMLElement): number => {
+      const { x, width } = button.getBoundingClientRect();
+      return x + width / 2;
+    };
+    await expect(controls.getBoundingClientRect().top).toBeGreaterThanOrEqual(phone.getBoundingClientRect().bottom);
+    await expect(centerOf(dialog.getByRole("button", { name: "Finish" }))).toBeCloseTo(
+      centerOf(phoneKeys.getByRole("button", { name: "Power" })),
+    );
+    await expect(centerOf(dialog.getByRole("button", { name: "Close" }))).toBeCloseTo(
+      centerOf(phoneKeys.getByRole("button", { name: /^Type$/ })),
+    );
     await userEvent.click(dialog.getByRole("button", { name: "Back" }));
     const alert = await dialog.findByRole("alert");
     await expect(alert).toHaveTextContent("Take over the phone before you use it.");

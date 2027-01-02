@@ -237,7 +237,7 @@ const config: IGlossaryConfig = {
       source: "src/components/LiveHandover.tsx#if (!loan?.taken)",
       target: 'role=button[name="Take over"]',
       spotlight: true,
-      prepare: watch,
+      prepare: watchStill,
     },
     P13: {
       source: 'src/components/LiveControls.tsx#aria-label="Phone controls"',
