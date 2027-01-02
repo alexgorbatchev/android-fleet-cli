@@ -64,7 +64,7 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
   return (
     // The picture reaches the edges of the window, so the dialog's own padding goes.
     <div className="-m-panel flex min-h-0 flex-1 flex-col" data-testid="LiveView">
-      <header className="flex min-h-[max(var(--ag-target-min),calc(var(--ag-control-h)+6px))] shrink-0 items-center gap-2 border-b border-border bg-card ps-3 pe-1">
+      <header className="live-bar flex shrink-0 items-center gap-2 border-b border-border bg-card lg:min-h-[calc(max(var(--ag-target-min),var(--ag-control-h))+1px)]">
         <div className="relative flex min-w-0 flex-1 flex-col justify-center self-stretch lg:flex-row lg:items-center lg:justify-start lg:gap-3">
           <DialogTitle render={<h2 className="truncate" title={name} />}>{name}</DialogTitle>
           <DialogDescription render={<div className={holder ? "sr-only lg:flex lg:not-sr-only" : "flex min-w-0"} />}>
@@ -110,13 +110,11 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
           )}
         </div>
         <LiveHandover phone={phone} loan={loan} act={act} />
-        <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
-          <XIcon aria-hidden="true" />
-        </DialogClose>
+        <DialogClose render={<Button variant="ghost" size="xs" />}>Close</DialogClose>
       </header>
       {failure && (
         <div
-          className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/10 py-1 ps-3 pe-1"
+          className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/10 px-2 py-1"
           role="alert"
         >
           <div className="min-w-0 flex-1">
@@ -124,7 +122,7 @@ function LiveView({ phone, loan }: IPhoneProps): ReactElement {
               {failure}
             </Text>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setFailure(undefined)}>
+          <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setFailure(undefined)}>
             <XIcon aria-hidden="true" />
           </Button>
         </div>

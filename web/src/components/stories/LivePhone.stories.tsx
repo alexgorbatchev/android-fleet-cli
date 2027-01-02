@@ -23,7 +23,9 @@ export const Watching: Story = {
     const dialog = within(popup);
     await waitFor(() => expect(dialog.getByRole("img", { name: "Live screen of pixel-7a" })).toBeVisible());
     await waitFor(() => expect(dialog.queryByText("Connecting…")).toBeNull());
-    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    const close = dialog.getByRole("button", { name: "Close" });
+    await expect(close).toHaveTextContent("Close");
+    await userEvent.click(close);
     await expect(args.onOpenChange).toHaveBeenCalled();
   },
 };

@@ -79,7 +79,7 @@ export function LiveControls({ loan, act, children }: ILiveControlsProps): React
           <div className="min-h-0 min-w-0 @xl:col-start-2 @xl:row-start-1">{children}</div>
           {isInHand && (
             <div
-              className="z-10 grid auto-cols-fr grid-flow-col justify-items-center border-t border-border bg-card p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:ms-3 @xl:justify-self-start @xl:rounded-md @xl:border"
+              className="z-10 grid auto-cols-fr grid-flow-col place-items-center border-t border-border bg-card @max-xl:live-bar @xl:p-1 @xl:col-start-3 @xl:auto-cols-auto @xl:grid-flow-row @xl:self-center-safe @xl:ms-3 @xl:justify-self-start @xl:rounded-md @xl:border"
               role="group"
               aria-label="Phone controls"
             >
@@ -168,7 +168,7 @@ function Control({ label, Icon, onClick, reveals }: IControlProps): ReactElement
         render={
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             aria-label={label}
             aria-expanded={reveals?.isShown}
             aria-controls={reveals?.id}

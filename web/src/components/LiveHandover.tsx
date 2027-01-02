@@ -27,7 +27,7 @@ export function LiveHandover({ phone, loan, act }: ILiveHandoverProps): ReactEle
       <div className="shrink-0" data-testid="LiveHandover">
         {/* The server refuses to hand over a phone during its cleanup. */}
         {loan?.state !== "cleaning" && (
-          <Button size="sm" onClick={() => setIsAsking(true)}>
+          <Button size="xs" onClick={() => setIsAsking(true)}>
             <HandIcon aria-hidden="true" data-icon="inline-start" />
             {loan ? "Take over" : "Use this phone"}
           </Button>
@@ -41,7 +41,7 @@ export function LiveHandover({ phone, loan, act }: ILiveHandoverProps): ReactEle
   return (
     <div className="shrink-0" data-testid="LiveHandover">
       {loan.state === "active" && (
-        <Button size="sm" onClick={() => setIsFinishing(true)}>
+        <Button size="xs" onClick={() => setIsFinishing(true)}>
           <CheckIcon aria-hidden="true" data-icon="inline-start" />
           Finish
         </Button>

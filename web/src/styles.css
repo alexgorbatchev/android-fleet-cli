@@ -47,6 +47,12 @@
   }
 }
 
+/* Match the live header and bottom row, including room for touch hit areas. */
+@utility live-bar {
+  min-height: max(2.5rem, calc(var(--ag-target-min) + 1px));
+  padding-inline: calc(var(--spacing) * 2);
+}
+
 /* The surface that phones lie on, wherever one is shown. */
 @utility bg-bench {
   background-color: var(--bench);
